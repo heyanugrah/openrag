@@ -24,7 +24,7 @@ portkey_headers = createHeaders(
 )
 
 
-def get_banking_agent():
+async def get_banking_agent():
 
     print("Port key Based Logic")
     
@@ -37,7 +37,7 @@ def get_banking_agent():
         temperature=0
     )
 
-    tools = get_all_tools()
+    tools = await get_all_tools()
 
     # 4. Create the agent
     agent = create_agent(

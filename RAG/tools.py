@@ -6,6 +6,7 @@ from qdrant_client import QdrantClient
 from langchain_core.tools import create_retriever_tool, tool
 import os
 from langchain_community.document_compressors import FlashrankRerank
+from MCP.mcp_client import load_mcp_tools
 
 load_dotenv()
 
@@ -63,10 +64,11 @@ def calculate_emi(principal: float, annual_interest_rate: float, years: int) -> 
 
 
 # --- Master Tool List ---
-def get_all_tools():
+async def get_all_tools():
     """Returns a list of all active tools to pass to the LangGraph agent."""
 
     return [
         _get_retriever_tool(),
-        calculate_emi
+        calculate_emi,
+        *(await load_mcp_tools()),
     ]

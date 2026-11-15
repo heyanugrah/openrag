@@ -57,16 +57,16 @@ async def upload_file(file : UploadFile = File(...)):
 
 
 @router.post("/chat")
-def chat(request:ChatRequest):
+async def chat(request:ChatRequest):
     try:
-        agent = get_banking_agent()
+        agent = await get_banking_agent()
 
         inputs = {"messages":[("user",request.query)]}
 
         # 2. Define the exact configuration dictionary LangGraph expects
         config = {"configurable": {"thread_id": request.thread_id}}
 
-        result = agent.invoke(inputs,config=config)
+        result = await agent.ainvoke(inputs,config=config)
 
         final_answer = result["messages"][-1].content
         return {"message":final_answer}

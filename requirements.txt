@@ -24,3 +24,7 @@ langgraph-checkpoint-mongodb
 pymongo
 chromadb
 flashrank
+mcp
+anyio
+sqlalchemy
+pymysql
