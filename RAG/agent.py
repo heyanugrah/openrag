@@ -1,0 +1,48 @@
+import os
+import json
+from dotenv import load_dotenv
+from langchain.agents import create_agent
+from langchain_openai import ChatOpenAI
+from portkey_ai import createHeaders
+from RAG.tools import get_all_tools
+from RAG.mongo_connect import mongo_memory_saver
+
+load_dotenv()
+
+# 1. Define caching rules for the Gateway
+portkey_config = {
+    "cache": {
+        "mode": "semantic",  # Tells Gateway to run Exact-Match -> Semantic -> LLM
+    }
+}
+
+# 1. Update the Portkey headers
+portkey_headers = createHeaders(
+    provider= os.getenv("LLM_PROVIDER"),
+    custom_host=os.getenv("OLLAMA_INTERNAL_URL", "http://host.docker.internal:11434"),
+    config=json.dumps(portkey_config) # Keep your caching config
+)
+
+
+def get_banking_agent():
+
+    print("Port key Based Logic")
+    
+    # 3. Dynamic Gateway URL
+    llm = ChatOpenAI(
+        model=os.getenv("LLM_MODEL", "qwen2.5:7b"),
+        base_url=os.getenv("PORTKEY_GATEWAY_URL"),
+        api_key=os.getenv("PROVIDER_API_KEY"),
+        default_headers=portkey_headers,
+        temperature=0
+    )
+
+    tools = get_all_tools()
+
+    # 4. Create the agent
+    agent = create_agent(
+        model=llm,
+        tools=tools,
+        checkpointer=mongo_memory_saver # for saving chat history saving
+    )
+    return agent

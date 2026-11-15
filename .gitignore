@@ -1,0 +1,17 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environment
+.venv/
+
+# IDE configurations
+.idea/
+.vscode/
+
+# Environment variables
+.env
+
+# Temporary files
+temp_docs/
