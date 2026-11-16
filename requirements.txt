@@ -13,8 +13,6 @@ langchain-ollama
 langchain-core
 langchain-classic
 langchain_huggingface
-langchain-classic
-langchain-classic
 pydantic
 sentence-transformers
 redis
@@ -28,3 +26,7 @@ mcp
 anyio
 sqlalchemy
 pymysql
+slowapi #ratelimiting
+langchain-openai
+instructor
+deepeval #llm evaluation
