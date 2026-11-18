@@ -1,0 +1,1 @@
+A Python GenAI application combining RAG, LangGraph agents, MCP tools, Keycloak authentication, and FastAPI.
