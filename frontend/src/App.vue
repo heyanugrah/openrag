@@ -1,0 +1,590 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import {
+  ArrowRight,
+  ArrowUp,
+  BadgeCheck,
+  Banknote,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  CircleHelp,
+  FileText,
+  FolderOpen,
+  LockKeyhole,
+  LogIn,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Paperclip,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
+} from '@lucide/vue'
+import { sendChatMessage, uploadDocument } from './api'
+import {
+  getAccessToken,
+  getAuthenticatedUsername,
+  initializeAuth,
+  login,
+  logout,
+} from './auth'
+
+type ViewName = 'chat' | 'knowledge'
+type Message = {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  failed?: boolean
+}
+type DocumentItem = {
+  id: string
+  name: string
+  size: number
+  uploadedAt: Date
+  status: 'uploading' | 'ready' | 'error'
+  detail?: string
+  pages?: number
+  chunks?: number
+}
+
+const activeView = ref<ViewName>('chat')
+const messages = ref<Message[]>([])
+const documents = ref<DocumentItem[]>([])
+const draft = ref('')
+const threadId = ref(crypto.randomUUID())
+const isSending = ref(false)
+const authState = ref<'loading' | 'ready' | 'error'>('loading')
+const username = ref<string | null>(null)
+const authError = ref('')
+const uploadInput = ref<HTMLInputElement | null>(null)
+const messageList = ref<HTMLElement | null>(null)
+const composer = ref<HTMLTextAreaElement | null>(null)
+const isDragging = ref(false)
+const mobileMenuOpen = ref(false)
+
+const isAuthenticated = computed(() => Boolean(username.value))
+const readyDocuments = computed(
+  () => documents.value.filter((document) => document.status === 'ready').length,
+)
+
+const suggestions = [
+  {
+    icon: Banknote,
+    title: 'Understand a policy',
+    prompt: 'Can you summarize the key points in our uploaded banking policies?',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Explore compliance',
+    prompt: 'What compliance requirements should I know about?',
+  },
+  {
+    icon: CircleHelp,
+    title: 'Ask a question',
+    prompt: 'How can I get the most accurate answer from this assistant?',
+  },
+]
+
+onMounted(async () => {
+  try {
+    await initializeAuth()
+    username.value = getAuthenticatedUsername()
+    authState.value = 'ready'
+  } catch {
+    authState.value = 'error'
+    authError.value = 'Could not connect to sign-in. Check your Keycloak settings and try again.'
+  }
+})
+
+watch(
+  () => messages.value.length,
+  async () => {
+    await nextTick()
+    if (messageList.value) {
+      messageList.value.scrollTop = messageList.value.scrollHeight
+    }
+  },
+)
+
+function startNewConversation() {
+  messages.value = []
+  threadId.value = crypto.randomUUID()
+  activeView.value = 'chat'
+  mobileMenuOpen.value = false
+  nextTick(() => composer.value?.focus())
+}
+
+async function submitMessage(text = draft.value) {
+  const query = text.trim()
+  if (!query || isSending.value || !isAuthenticated.value) return
+
+  messages.value.push({ id: crypto.randomUUID(), role: 'user', text: query })
+  draft.value = ''
+  isSending.value = true
+  await nextTick()
+  if (composer.value) composer.value.style.height = 'auto'
+
+  try {
+    const token = await getAccessToken()
+    const response = await sendChatMessage(query, threadId.value, token)
+    messages.value.push({
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      text: response.message,
+    })
+  } catch (error) {
+    messages.value.push({
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      text: error instanceof Error ? error.message : 'Something went wrong. Please try again.',
+      failed: true,
+    })
+  } finally {
+    isSending.value = false
+    await nextTick()
+    composer.value?.focus()
+  }
+}
+
+function handleComposerInput() {
+  if (!composer.value) return
+  composer.value.style.height = 'auto'
+  composer.value.style.height = `${Math.min(composer.value.scrollHeight, 160)}px`
+}
+
+function openFilePicker() {
+  uploadInput.value?.click()
+}
+
+function handleFileSelection(event: Event) {
+  const target = event.target as HTMLInputElement
+  if (target.files) void uploadFiles(Array.from(target.files))
+  target.value = ''
+}
+
+function handleDrop(event: DragEvent) {
+  isDragging.value = false
+  if (event.dataTransfer?.files.length) {
+    void uploadFiles(Array.from(event.dataTransfer.files))
+  }
+}
+
+async function uploadFiles(files: File[]) {
+  const allowedExtensions = ['.txt', '.pdf', '.doc', '.docx']
+  for (const file of files) {
+    const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+    const document: DocumentItem = {
+      id: crypto.randomUUID(),
+      name: file.name,
+      size: file.size,
+      uploadedAt: new Date(),
+      status: 'uploading',
+    }
+    documents.value.unshift(document)
+
+    if (!allowedExtensions.includes(extension)) {
+      document.status = 'error'
+      document.detail = 'Unsupported file type. Choose TXT, PDF, DOC or DOCX.'
+      continue
+    }
+
+    try {
+      const result = await uploadDocument(file)
+      document.status = 'ready'
+      document.pages = result.pages_loaded
+      document.chunks = result.chunks_stored
+      document.detail = `${result.pages_loaded} pages · ${result.chunks_stored} searchable sections`
+    } catch (error) {
+      document.status = 'error'
+      document.detail =
+        error instanceof Error ? error.message : 'Upload failed. Please try again.'
+    }
+  }
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function formatTime(date: Date): string {
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date)
+}
+
+async function signIn() {
+  try {
+    await login()
+  } catch (error) {
+    authError.value = error instanceof Error ? error.message : 'Could not start sign-in.'
+    authState.value = 'error'
+  }
+}
+
+async function signOut() {
+  await logout()
+}
+</script>
+
+<template>
+  <div class="app-shell">
+    <aside class="sidebar" :class="{ 'sidebar-open': mobileMenuOpen }">
+      <a class="brand" href="#" aria-label="Ledger home" @click.prevent="activeView = 'chat'">
+        <span class="brand-mark"><span></span><span></span><span></span></span>
+        <span class="brand-name">ledger<span class="brand-period">.</span></span>
+      </a>
+
+      <div class="workspace-label">WORKSPACE</div>
+      <nav class="primary-nav" aria-label="Main navigation">
+        <button
+          class="nav-link"
+          :class="{ 'nav-link-active': activeView === 'chat' }"
+          @click="activeView = 'chat'; mobileMenuOpen = false"
+        >
+          <MessageCircle :size="18" :stroke-width="1.8" />
+          <span>Assistant</span>
+          <span v-if="activeView === 'chat'" class="active-dot"></span>
+        </button>
+        <button
+          class="nav-link"
+          :class="{ 'nav-link-active': activeView === 'knowledge' }"
+          @click="activeView = 'knowledge'; mobileMenuOpen = false"
+        >
+          <BookOpen :size="18" :stroke-width="1.8" />
+          <span>Knowledge base</span>
+          <span v-if="readyDocuments" class="nav-count">{{ readyDocuments }}</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-divider"></div>
+      <div class="sidebar-section-heading">
+        <span>YOUR WORKSPACE</span>
+        <button class="icon-button sidebar-add" aria-label="Start a new chat" @click="startNewConversation">
+          <Plus :size="16" />
+        </button>
+      </div>
+      <button class="conversation-link" @click="startNewConversation">
+        <MessageCircle :size="16" />
+        <span>New conversation</span>
+      </button>
+
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-security">
+        <span class="security-icon"><ShieldCheck :size="17" /></span>
+        <div>
+          <strong>Private by design</strong>
+          <span>Your conversations stay yours</span>
+        </div>
+        <BadgeCheck :size="15" class="verified-icon" />
+      </div>
+      <div class="sidebar-footer">
+        <span class="avatar">{{ username?.slice(0, 1).toUpperCase() || 'G' }}</span>
+        <div class="profile-copy">
+          <strong>{{ username || 'Guest workspace' }}</strong>
+          <span>{{ isAuthenticated ? 'Authenticated' : 'Sign in to chat' }}</span>
+        </div>
+        <button
+          v-if="isAuthenticated"
+          class="icon-button profile-action"
+          aria-label="Sign out"
+          title="Sign out"
+          @click="signOut"
+        >
+          <LogOut :size="16" />
+        </button>
+        <button
+          v-else-if="authState !== 'loading'"
+          class="icon-button profile-action"
+          aria-label="Sign in"
+          title="Sign in"
+          @click="signIn"
+        >
+          <LogIn :size="16" />
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            class="icon-button mobile-menu-button"
+            aria-label="Open navigation"
+            @click="mobileMenuOpen = !mobileMenuOpen"
+          >
+            <Menu :size="20" />
+          </button>
+          <div class="breadcrumb">
+            <span>Workspace</span><ArrowRight :size="13" />
+            <strong>{{ activeView === 'chat' ? 'Assistant' : 'Knowledge base' }}</strong>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="connection-status">
+            <span class="connection-dot" :class="{ 'connection-dot-muted': authState !== 'ready' }"></span>
+            {{ authState === 'loading' ? 'Connecting' : authState === 'error' ? 'Connection issue' : isAuthenticated ? 'Authenticated' : 'Sign-in ready' }}
+          </span>
+          <button v-if="!isAuthenticated && authState !== 'loading'" class="topbar-signin" @click="signIn">
+            <LogIn :size="15" /> Sign in
+          </button>
+          <button v-else-if="isAuthenticated" class="topbar-user" @click="signOut" title="Sign out">
+            <span class="avatar avatar-small">{{ username?.slice(0, 1).toUpperCase() }}</span>
+            <span>{{ username }}</span>
+            <ChevronDown :size="14" />
+          </button>
+        </div>
+      </header>
+
+      <section v-if="activeView === 'chat'" class="chat-layout">
+        <div
+          class="chat-main"
+          :class="{ 'chat-main-dragging': isDragging }"
+          @dragover.prevent="isDragging = true"
+          @dragleave.prevent="isDragging = false"
+          @drop.prevent="handleDrop"
+        >
+          <div v-if="messages.length === 0" class="welcome-state">
+            <div class="welcome-icon"><Sparkles :size="21" :stroke-width="1.7" /></div>
+            <p class="eyebrow">YOUR BANKING KNOWLEDGE, IN CONVERSATION</p>
+            <h1>Good questions<br /><span>make better decisions.</span></h1>
+            <p class="welcome-copy">
+              Ask about your banking documents, policies, and processes. Get thoughtful answers grounded in your knowledge base.
+            </p>
+
+            <div class="suggestion-grid">
+              <button
+                v-for="suggestion in suggestions"
+                :key="suggestion.title"
+                class="suggestion-card"
+                :disabled="!isAuthenticated"
+                @click="submitMessage(suggestion.prompt)"
+              >
+                <component :is="suggestion.icon" :size="18" :stroke-width="1.8" />
+                <span>{{ suggestion.title }}</span>
+                <ArrowUp :size="15" class="suggestion-arrow" />
+              </button>
+            </div>
+
+            <div v-if="authState === 'error'" class="auth-notice auth-notice-error">
+              <CircleHelp :size="17" />
+              <span>{{ authError }}</span>
+              <button class="auth-retry" @click="signIn"><LogIn :size="14" /> Sign in</button>
+            </div>
+            <button v-else-if="authState === 'ready' && !isAuthenticated" class="welcome-signin" @click="signIn">
+              <LockKeyhole :size="16" /> Sign in securely to start a conversation
+              <ArrowRight :size="15" />
+            </button>
+            <div v-else-if="authState === 'loading'" class="auth-loading">
+              <span class="spinner"></span> Preparing your secure workspace…
+            </div>
+          </div>
+
+          <div v-else ref="messageList" class="message-list" aria-live="polite">
+            <div class="conversation-heading">
+              <div>
+                <span class="eyebrow">BANKING KNOWLEDGE ASSISTANT</span>
+                <h1>Your conversation</h1>
+              </div>
+              <button class="new-chat-button" @click="startNewConversation">
+                <Plus :size="15" /> New chat
+              </button>
+            </div>
+            <article
+              v-for="message in messages"
+              :key="message.id"
+              class="message-row"
+              :class="[`message-${message.role}`, { 'message-failed': message.failed }]"
+            >
+              <div class="message-avatar" :class="{ 'assistant-avatar': message.role === 'assistant' }">
+                <span v-if="message.role === 'user'">{{ username?.slice(0, 1).toUpperCase() || 'Y' }}</span>
+                <span v-else class="mini-brand-mark"><i></i><i></i><i></i></span>
+              </div>
+              <div class="message-body">
+                <div class="message-meta">
+                  <strong>{{ message.role === 'user' ? 'You' : 'Ledger assistant' }}</strong>
+                  <span>{{ message.failed ? 'Unable to respond' : '' }}</span>
+                </div>
+                <p>{{ message.text }}</p>
+              </div>
+            </article>
+            <article v-if="isSending" class="message-row message-assistant">
+              <div class="message-avatar assistant-avatar"><span class="mini-brand-mark"><i></i><i></i><i></i></span></div>
+              <div class="message-body">
+                <div class="message-meta"><strong>Ledger assistant</strong></div>
+                <div class="typing-indicator" aria-label="Assistant is responding"><i></i><i></i><i></i></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="composer-wrap">
+            <div v-if="isDragging" class="drop-overlay">
+              <Upload :size="23" />
+              <strong>Drop documents to add them</strong>
+              <span>PDF, DOC, DOCX or TXT</span>
+            </div>
+            <div v-if="!isAuthenticated && messages.length > 0" class="composer-signin">
+              <LockKeyhole :size="15" /> Sign in to continue this conversation.
+              <button @click="signIn">Sign in <ArrowRight :size="13" /></button>
+            </div>
+            <div class="composer">
+              <button class="composer-attach" aria-label="Attach a document" title="Upload a document" @click="openFilePicker">
+                <Paperclip :size="18" />
+              </button>
+              <textarea
+                ref="composer"
+                v-model="draft"
+                rows="1"
+                aria-label="Message"
+                placeholder="Ask a question about your banking knowledge…"
+                :disabled="!isAuthenticated || isSending"
+                @input="handleComposerInput"
+                @keydown.enter.exact.prevent="submitMessage()"
+              ></textarea>
+              <button
+                class="send-button"
+                :disabled="!draft.trim() || !isAuthenticated || isSending"
+                aria-label="Send message"
+                @click="submitMessage()"
+              >
+                <ArrowUp :size="18" />
+              </button>
+            </div>
+            <p class="composer-hint">
+              <LockKeyhole :size="12" /> AI can make mistakes. Please verify important information.
+              <span>Enter to send · Shift + Enter for a new line</span>
+            </p>
+            <input
+              ref="uploadInput"
+              class="visually-hidden"
+              type="file"
+              accept=".txt,.pdf,.doc,.docx"
+              multiple
+              @change="handleFileSelection"
+            />
+          </div>
+        </div>
+
+        <aside class="context-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="panel-kicker">YOUR SOURCES</span>
+              <h2>Knowledge base</h2>
+            </div>
+            <button class="icon-button panel-expand" aria-label="Open knowledge base" @click="activeView = 'knowledge'">
+              <ArrowRight :size="17" />
+            </button>
+          </div>
+          <p class="panel-description">Answers are grounded in the documents you add to your workspace.</p>
+
+          <button class="upload-dropzone" @click="openFilePicker">
+            <span class="upload-icon"><Upload :size="18" /></span>
+            <strong>Add your documents</strong>
+            <span>PDF, DOC, DOCX or TXT</span>
+            <span class="upload-button-label"><Plus :size="14" /> Browse files</span>
+          </button>
+
+          <div class="source-list-heading">
+            <span>RECENT DOCUMENTS</span>
+            <span>{{ readyDocuments }}</span>
+          </div>
+          <div v-if="documents.length" class="source-list">
+            <article v-for="document in documents.slice(0, 4)" :key="document.id" class="source-item">
+              <span class="file-icon"><FileText :size="17" /></span>
+              <div class="source-copy">
+                <strong :title="document.name">{{ document.name }}</strong>
+                <span v-if="document.status === 'uploading'">Adding document…</span>
+                <span v-else-if="document.status === 'error'" class="source-error">{{ document.detail }}</span>
+                <span v-else>{{ document.detail }}</span>
+              </div>
+              <span v-if="document.status === 'ready'" class="source-check"><Check :size="13" /></span>
+              <span v-else-if="document.status === 'uploading'" class="source-spinner"></span>
+              <X v-else :size="15" class="source-error-icon" />
+            </article>
+          </div>
+          <div v-else class="empty-sources">
+            <FolderOpen :size="20" />
+            <span>No documents yet</span>
+            <small>Add a source to get started</small>
+          </div>
+
+          <button class="view-all-link" @click="activeView = 'knowledge'">
+            View all documents <ArrowRight :size="14" />
+          </button>
+
+          <div class="source-tip">
+            <span class="tip-icon"><Sparkles :size="15" /></span>
+            <p><strong>A helpful tip</strong> Upload clear, searchable documents for answers with more context.</p>
+          </div>
+          <div class="panel-trust"><ShieldCheck :size="14" /> Protected with secure sign-in</div>
+        </aside>
+      </section>
+
+      <section v-else class="knowledge-page">
+        <div class="knowledge-content">
+          <div class="knowledge-title-row">
+            <div>
+              <span class="eyebrow">YOUR REFERENCE LIBRARY</span>
+              <h1>Knowledge base</h1>
+              <p>Documents added here help ground your assistant's answers in your banking knowledge.</p>
+            </div>
+            <button class="primary-action" @click="openFilePicker">
+              <Plus :size="17" /> Add documents
+            </button>
+          </div>
+
+          <div
+            class="large-upload-zone"
+            @dragover.prevent="isDragging = true"
+            @dragleave.prevent="isDragging = false"
+            @drop.prevent="handleDrop"
+            @click="openFilePicker"
+          >
+            <span class="large-upload-icon"><Upload :size="22" /></span>
+            <strong>Drop your documents here</strong>
+            <span>or <button @click.stop="openFilePicker">browse files</button> from your computer</span>
+            <small>Supported formats: PDF, DOC, DOCX and TXT</small>
+          </div>
+
+          <div class="documents-table-heading">
+            <div>
+              <h2>Your documents</h2>
+              <span>{{ documents.length }} {{ documents.length === 1 ? 'document' : 'documents' }} in this session</span>
+            </div>
+            <span class="document-session-note"><LockKeyhole :size="13" /> Private to this workspace</span>
+          </div>
+
+          <div v-if="documents.length" class="documents-list">
+            <article v-for="document in documents" :key="document.id" class="document-card">
+              <span class="file-icon file-icon-large"><FileText :size="19" /></span>
+              <div class="document-main">
+                <strong>{{ document.name }}</strong>
+                <span>{{ formatBytes(document.size) }} · Added {{ formatTime(document.uploadedAt) }}</span>
+                <span v-if="document.detail" class="document-detail" :class="{ 'source-error': document.status === 'error' }">
+                  {{ document.detail }}
+                </span>
+              </div>
+              <span v-if="document.status === 'ready'" class="document-status status-ready"><CheckCircle2 :size="15" /> Searchable</span>
+              <span v-else-if="document.status === 'uploading'" class="document-status status-uploading"><span class="source-spinner"></span> Processing</span>
+              <span v-else class="document-status status-error"><X :size="14" /> Failed</span>
+            </article>
+          </div>
+          <div v-else class="documents-empty">
+            <span class="empty-folder-icon"><FolderOpen :size="23" /></span>
+            <strong>Your library is ready for its first document</strong>
+            <span>Upload a policy, guide or other supported document to give the assistant more context.</span>
+            <button class="secondary-action" @click="openFilePicker"><Upload :size="15" /> Choose a document</button>
+          </div>
+
+          <div class="knowledge-footnote">
+            <ShieldCheck :size="15" />
+            <span>Only TXT, PDF, DOC and DOCX files are supported. Uploads are processed by your Banking RAG service.</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</template>

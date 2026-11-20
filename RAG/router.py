@@ -14,7 +14,9 @@ from langchain_core.messages import ToolMessage
 from RAGEvaluation.generation_eval import evaluate_generation_async
 from keycloak.auth import verify_keycloak_token
 from rag_security.input_guardrails import validate_user_query
+from rag_security.output_guardrails import validate_llm_output
 import logging
+from langsmith import traceable
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +34,8 @@ router = APIRouter(
 limiter = Limiter(key_func=get_remote_address)
 
 @router.post("/upload")
-@limiter.limit("5/minute")  # Limit each IP to 5 requests per minute
+@limiter.limit("15/minute")  # Limit each IP to 5 requests per minute
+@traceable(name="document_upload")
 async def upload_file(request: Request, file : UploadFile = File(...)):
 
     # 2. Create the physical file path
@@ -74,6 +77,7 @@ async def upload_file(request: Request, file : UploadFile = File(...)):
 
 @router.post("/chat")
 @limiter.limit("5/minute")
+@traceable(name="banking_chat")
 async def chat(
     request: Request,
     background_tasks: BackgroundTasks,

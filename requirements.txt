@@ -33,3 +33,4 @@ deepeval #llm evaluation
 PyJWT[crypto]
 httpx
 guardrails-ai #rag secuirty
+langsmith
