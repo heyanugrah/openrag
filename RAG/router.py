@@ -1,7 +1,7 @@
 from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter, Request,Depends
-from RAG.agent import get_banking_agent
+from agent.agent import get_banking_agent
 from RAG.load_document import load_files
-from RAG.qdrant_store import add_to_qdrant
+from qdrantDb.qdrant_store import add_to_qdrant
 from RAG.chunker import chunk_documents
 from RAG.models import ChatRequest
 from dotenv import load_dotenv
@@ -19,7 +19,6 @@ import logging
 from langsmith import traceable
 
 logger = logging.getLogger(__name__)
-
 load_dotenv()
 
 UPLOAD_DIR = os.getenv("UPLOAD_DIR")

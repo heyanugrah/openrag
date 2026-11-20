@@ -10,6 +10,9 @@ from deepeval.metrics import (
     ContextualPrecisionMetric,
     ContextualRecallMetric,
 )
+
+from database import SessionLocal
+
 load_dotenv()
 
 
