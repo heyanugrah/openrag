@@ -12,7 +12,9 @@ __pycache__/
 .vscode/
 
 # Environment variables
-#.env
+.env
+.env.*
+!.env.example
 
 # Temporary files
 temp_docs/

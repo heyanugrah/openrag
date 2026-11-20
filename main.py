@@ -6,17 +6,13 @@ load_dotenv()
 os.environ["LANGSMITH_HIDE_INPUTS"] = "true"
 os.environ["LANGSMITH_HIDE_OUTPUTS"] = "true"
 
-from fastapi import FastAPI,Response
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from RAG.router import router
-from h11 import Response
-from langsmith import traceable
 from prometheus_fastapi_instrumentator import Instrumentator
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
-from prometheus_fastapi_instrumentator import Instrumentator
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 app = FastAPI(title="Banking RAG API")
 
@@ -51,10 +47,6 @@ app.include_router(router)
 def health_check():
     return {"status": "ok"}
 
-
-@app.get("/metrics")
-def metrics():
-    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 # if __name__ == "__main__":
 #     uvicorn.run(

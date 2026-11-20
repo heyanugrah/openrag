@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">OpenRAG icon</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#102c3a"/>
+      <stop offset="1" stop-color="#176b68"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <path d="M26 42 64 25l38 17-38 17z" fill="#d8fbec"/>
+  <path d="M31 49v37M48 56v30M64 63v23M80 56v30M97 49v37" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="7"/>
+  <path d="M25 92h78" fill="none" stroke="#d8fbec" stroke-linecap="round" stroke-width="8"/>
+  <circle cx="64" cy="43" r="5" fill="#e7b85c"/>
+</svg>

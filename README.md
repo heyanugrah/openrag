@@ -1,1 +1,400 @@
-A Python GenAI application combining RAG, LangGraph agents, MCP tools, Keycloak authentication, and FastAPI.
+<div align="center">
+  <img src="assets/openrag-icon.svg" alt="OpenRAG icon" width="104" height="104" />
+  <h1>OpenRAG</h1>
+  <p><strong>A document-grounded banking assistant built with RAG, tools, and observability.</strong></p>
+</div>
+
+OpenRAG is a full-stack application for uploading banking reference documents and
+asking questions grounded in those documents. It combines a Vue 3 web client,
+FastAPI, a LangChain/LangGraph agent, Qdrant vector search, Keycloak
+authentication, an MCP tool server, and quality/operations instrumentation.
+
+> **Development project:** this repository is not a certified banking, financial,
+> compliance, or production security system. Review the security notes below
+> before using real customer or employee data.
+
+## Contents
+
+- [Architecture](#architecture)
+- [Request flows](#request-flows)
+- [Project structure](#project-structure)
+- [Technology and package guide](#technology-and-package-guide)
+- [Prerequisites](#prerequisites)
+- [Configuration](#configuration)
+- [Run the application](#run-the-application)
+- [Prometheus and Grafana](#prometheus-and-grafana)
+- [LangSmith tracing](#langsmith-tracing)
+- [API endpoints](#api-endpoints)
+- [Evaluation](#evaluation)
+- [Known limitations and security notes](#known-limitations-and-security-notes)
+- [Troubleshooting](#troubleshooting)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User] --> FE[Vue 3 + Vite browser app]
+    FE <-->|OIDC login with PKCE| KC[Keycloak]
+
+    FE -->|Multipart upload| API[FastAPI]
+    FE -->|Chat + bearer token| API
+
+    API -->|POST /RAG/upload| LOAD[LangChain document loaders]
+    LOAD --> CHUNK[Recursive text splitting]
+    CHUNK --> EMB[Ollama embeddings<br/>nomic-embed-text]
+    EMB --> Q[(Qdrant<br/>banking_knowledge_base)]
+
+    API -->|POST /RAG/chat| AUTH[JWT verification]
+    AUTH --> IN[Input validation<br/>Guardrails + custom checks]
+    IN --> AGENT[LangChain agent]
+    AGENT -->|Chat model requests| PORTKEY[Portkey gateway]
+    PORTKEY --> MODEL[Configured LLM provider/model]
+    AGENT --> RETRIEVE[Qdrant retriever<br/>FlashRank reranking]
+    RETRIEVE --> Q
+    AGENT --> EMI[EMI calculator tool]
+    AGENT --> MCPCLIENT[MCP client]
+    MCPCLIENT --> MCPSERVER[MCP server process]
+    MCPSERVER --> MYSQL[(MySQL<br/>employee lookup)]
+    AGENT <--> CHECKPOINT[(MongoDB<br/>conversation checkpoints)]
+    AGENT --> OUT[Output validation and PII masking]
+    OUT --> API
+    API --> FE
+
+    API -. Background evaluation .-> DEEPEVAL[DeepEval judges<br/>local Ollama]
+    DEEPEVAL --> EVALDB[(MongoDB<br/>evaluation results)]
+
+    API -. Redacted run metadata .-> LANGSMITH[LangSmith]
+    PROM[Prometheus] -. Scrapes /metrics .-> API
+    GRAF[Grafana dashboard] --> PROM
+```
+
+The diagram describes the current code paths. The MCP employee tool requires a
+configured MySQL database; the other external services must also be running and
+reachable using the settings below.
+
+## Request flows
+
+### 1. Sign-in
+
+1. The browser initializes `keycloak-js` using the `VITE_KEYCLOAK_*` settings.
+2. The frontend uses Keycloak's authorization-code flow with PKCE/S256.
+3. For chat, the frontend obtains a current access token and sends it as a
+   `Bearer` token.
+4. FastAPI verifies chat tokens against the Keycloak realm's JWKS endpoint.
+
+The browser client should be a **public** Keycloak client with Standard Flow and
+PKCE/S256 enabled. Allow the frontend origin (normally
+`http://localhost:5173`) as a redirect URI and web origin. The browser client ID
+and backend realm settings must refer to the same Keycloak setup.
+
+### 2. Document ingestion
+
+1. The frontend uploads a file to `POST /RAG/upload`.
+2. `RAG/load_document.py` selects a LangChain loader by extension.
+3. `RAG/chunker.py` splits loaded documents into 1,000-character chunks with
+   100-character overlap.
+4. `qdrantDb/qdrant_store.py` embeds chunks with Ollama's
+   `nomic-embed-text` model and writes them to the configured Qdrant collection.
+
+The retriever in `RAG/tools.py` currently uses the collection name
+`banking_knowledge_base`; keep `COLLECTION_NAME` set to the same value.
+
+### 3. Chat and retrieval
+
+1. FastAPI authenticates the bearer token and validates the query.
+2. The agent in `agent/agent.py` is created with the configured chat model via
+   `ChatOpenAI` and the Portkey gateway, with Portkey semantic-cache settings.
+3. The agent can call the Qdrant policy retriever, the EMI calculator, and tools
+   discovered from the local MCP server.
+4. MongoDB stores LangGraph checkpoints keyed by the conversation thread ID.
+5. The response passes through output validation and PII/banking-data masking
+   before it is returned to the frontend.
+6. Retrieval and generation evaluations are scheduled as FastAPI background
+   tasks and save their results in MongoDB.
+
+### 4. Monitoring and tracing
+
+- **Prometheus** scrapes aggregate HTTP metrics from the API's `/metrics`
+  endpoint. **Grafana** reads those metrics from Prometheus for dashboards.
+- **LangSmith** traces the application/agent execution path for debugging.
+  Input and output payloads are hidden by the backend configuration to avoid
+  sending prompts and banking content to the trace service.
+
+These are complementary: Prometheus/Grafana show service-level traffic and
+latency; LangSmith helps inspect individual AI runs and their steps.
+
+## Project structure
+
+| Path | Responsibility |
+| --- | --- |
+| `main.py` | Creates the FastAPI app, configures CORS, rate limiting, metrics, and routes. |
+| `RAG/router.py` | Upload and chat endpoints; orchestrates ingestion, authentication, agent execution, validation, and background evaluation. |
+| `RAG/load_document.py` | Loads text, PDF, and Word documents. |
+| `RAG/chunker.py` | Splits loaded documents into overlapping text chunks. |
+| `RAG/models.py` | Pydantic request models, including the chat request. |
+| `RAG/tools.py` | Qdrant retrieval/reranking tool, EMI calculator, and MCP tool registration. |
+| `RAG/standarragretrieval.py` | Standalone standard-RAG example; not the active API chat path. |
+| `qdrantDb/qdrant_store.py` | Embeds and writes uploaded chunks to Qdrant. |
+| `agent/agent.py` | Active LangChain agent setup, Portkey model configuration, and MongoDB checkpointer. |
+| `agent/agent_old.py` | Older Ollama/Redis-cache agent implementation; not imported by the active router. |
+| `mongoDb/mongo_connect.py` | MongoDB client and LangGraph checkpoint saver. |
+| `MCP/mcp_client.py` | Discovers MCP tools and exposes them as LangChain tools. |
+| `MCP/mcp_server.py` | Local stdio MCP server; currently includes an employee lookup tool backed by MySQL. |
+| `database.py` | SQLAlchemy/MySQL engine and session factory used by the MCP server. |
+| `keycloak/auth.py` | Validates bearer tokens using Keycloak's public signing keys. |
+| `rag_security/` | Query validation, prompt-injection checks, and response sanitization. |
+| `RAGEvaluation/` | Background retrieval and answer-quality evaluation; results are stored in MongoDB. |
+| `deepEval/evaluate_rag.py` | Separate evaluation example/scaffold; it is not called by the API route. |
+| `frontend/` | Vue 3 chat and document-library UI, Keycloak integration, and API client. |
+| `monitoring/` | Prometheus scrape configuration and provisioned Grafana dashboard. |
+| `assets/openrag-icon.svg` | OpenRAG project icon used in this README. |
+
+## Technology and package guide
+
+The Python dependencies are declared in `requirements.txt`; the browser
+dependencies and scripts are declared in `frontend/package.json`.
+
+| Packages | Role in OpenRAG |
+| --- | --- |
+| `fastapi`, `uvicorn`, `python-multipart`, `slowapi` | HTTP API, ASGI server, multipart document uploads, and per-IP rate limits. |
+| `prometheus-fastapi-instrumentator` | Collects HTTP request metrics and exposes `/metrics` for Prometheus. |
+| `langchain`, `langchain-core`, `langchain-community` | Agent/tool interfaces, message handling, document loaders, and integrations. |
+| `langchain-openai`, `portkey-ai` | OpenAI-compatible chat client and Portkey gateway headers/configuration for the active agent, including semantic-cache settings. |
+| `langchain-ollama` | Ollama embeddings and the local Ollama judge used by the evaluation modules. |
+| `langchain-qdrant`, `qdrant-client` | Qdrant vector-store integration and client. |
+| `langchain-text-splitters` | Recursive text splitting used during ingestion. |
+| `langgraph-checkpoint-mongodb`, `pymongo` | Conversation checkpoints and MongoDB evaluation result storage. |
+| `flashrank` | Reranks Qdrant search results in the policy retriever. |
+| `mcp` | MCP client/server protocol used to expose employee lookup as an agent tool. |
+| `sqlalchemy`, `pymysql`, `pydantic-settings` | MySQL connection, SQL sessions, and typed database settings for the MCP server. |
+| `langsmith` | LangChain/LangGraph run tracing. |
+| `deepeval` | Retrieval relevance, answer relevance, and faithfulness evaluation. |
+| `guardrails-ai` | Custom Guardrails validator integration for prompt-injection checks. |
+| `PyJWT[crypto]` | JWT verification and Keycloak signing-key support. |
+| `pydantic`, `httpx`, `anyio`, `python-dotenv` | Request/config validation, HTTP, async support, and `.env` loading. |
+| `pypdf`, `docx2txt` | PDF and Word document parsing used by the LangChain loaders. |
+| `sentence-transformers`, `langchain-huggingface` | Embedding/demo dependencies; Hugging Face embeddings are used by the standalone RAG example, not the current upload path. |
+| `langchain-classic` | Contextual-compression retriever support and the standalone chain example. |
+| `redis` | Redis cache support in `agent/agent_old.py`; not used by the active agent. |
+| `chromadb` | Alternative vector-store dependency; the active ingestion and retrieval paths use Qdrant. |
+| `langchain-google-genai`, `langchain_gemini` | Alternative provider integrations; not imported by the current active agent. |
+| `instructor` | Listed dependency; not currently imported by the active application path. |
+
+`langchain-huggingface` supports the standalone example; `redis` is used by the
+legacy agent; and `chromadb`, the Google/Gemini provider packages, and
+`instructor` are not currently used by the active application path. `langchain-classic`
+is used by the active compression retriever as well as the standalone example.
+These dependencies may be candidates for a future cleanup, but are retained here
+to reflect the current manifest.
+
+### Frontend packages
+
+| Packages | Role |
+| --- | --- |
+| `vue` | Reactive component framework for the chat and knowledge-base UI. |
+| `keycloak-js` | Browser sign-in, PKCE flow, and access-token refresh. |
+| `@lucide/vue` | UI icons. |
+| `vite`, `@vitejs/plugin-vue` | Frontend development server and production bundling. |
+| `typescript`, `vue-tsc`, `@types/node` | TypeScript checking, Vue type checking, and Node type definitions for tooling. |
+
+## Prerequisites
+
+- Python and Node.js/npm installed.
+- Docker Desktop (or Docker Engine with Compose) for the monitoring stack.
+- Reachable Qdrant, MongoDB, Keycloak, and Portkey/model-provider services.
+- Ollama with `nomic-embed-text` available for document embeddings. The
+  evaluation code also defaults to `qwen2.5:7b`.
+- MySQL with the expected `employees` table if using the MCP employee lookup.
+
+The monitoring Compose file starts **only Prometheus and Grafana**. It does not
+start the application, Keycloak, Qdrant, MongoDB, MySQL, Ollama, or Portkey.
+
+## Configuration
+
+Create the backend environment file without overwriting an existing `.env`:
+
+```powershell
+Copy-Item .env.example .env -NoClobber
+```
+
+Then edit `.env` and set the service URLs and credentials for your environment.
+The example contains placeholders, not working credentials. In particular:
+
+- Set `UPLOAD_DIR` to a writable directory.
+- Point `QDRANT_URL` at Qdrant and keep `COLLECTION_NAME=banking_knowledge_base`
+  so ingestion and retrieval address the same collection.
+- Set `OLLAMA_URL` to the Ollama service used for embeddings/evaluation.
+- Configure `PORTKEY_GATEWAY_URL`, `LLM_PROVIDER`, `LLM_MODEL`, and
+  `PROVIDER_API_KEY` for the active agent's model gateway.
+- Set `MONGODB_URL` for conversation checkpoints and evaluation records.
+- Configure `KEYCLOAK_URL`, `KEYCLOAK_REALM`, and `KEYCLOAK_CLIENT_ID`. The realm
+  must match the one used by the frontend.
+- Set `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, and `DB_NAME` for the MCP
+  employee lookup. The server requires these settings when it starts.
+- Set `LANGSMITH_API_KEY` to enable export of traces to your LangSmith account.
+  Keep `LANGSMITH_TRACING=true`; the backend hides inputs and outputs.
+- `BACKEND_CORS_ORIGINS` is a comma-separated list. Its default permits local
+  Vite development/preview origins.
+
+Configure the frontend separately:
+
+```powershell
+Copy-Item frontend\.env.example frontend\.env -NoClobber
+```
+
+Set `VITE_API_BASE_URL`, `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, and
+`VITE_KEYCLOAK_CLIENT_ID` in `frontend/.env`. The browser's Keycloak client
+should be public, with Standard Flow and PKCE/S256 enabled. Do not put backend
+secrets in frontend variables; Vite variables are delivered to the browser.
+
+## Run the application
+
+### Backend (PowerShell)
+
+From the repository root:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+The `0.0.0.0` bind lets the Prometheus container reach the API through
+`host.docker.internal`; use it only on a trusted development machine/network.
+The API is available at `http://localhost:8000`, with interactive docs at
+`http://localhost:8000/docs`.
+
+### Frontend
+
+In a second terminal:
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Open the Vite URL (normally `http://localhost:5173`). Keep the API, frontend,
+Keycloak, Qdrant, MongoDB, and configured model provider running in their
+respective terminals/services.
+
+## Prometheus and Grafana
+
+Start the backend first, then open a PowerShell terminal in the repository root
+and set a local Grafana administrator password:
+
+```powershell
+$env:GF_SECURITY_ADMIN_PASSWORD = "choose-a-strong-local-password"
+docker compose -f monitoring\compose.yaml up -d
+```
+
+The stack is bound to the local machine:
+
+- Grafana: `http://localhost:3000` (user `admin`; password is the value you set).
+- Prometheus: `http://localhost:9090`.
+- Grafana datasource and the **OpenRAG API** dashboard are provisioned
+  automatically from `monitoring/grafana/`.
+- Prometheus scrapes `host.docker.internal:8000/metrics` every 15 seconds using
+  `monitoring/prometheus/prometheus.yml`.
+
+In Grafana, open **Dashboards → OpenRAG → OpenRAG API**. The dashboard shows
+request rate, 5xx rate, p95 request latency, and request rate by route.
+
+Stop the containers while preserving their data with:
+
+```powershell
+docker compose -f monitoring\compose.yaml down
+```
+
+The named volumes retain Prometheus and Grafana data. `docker compose down -v`
+also deletes those volumes.
+
+For a non-Docker setup, configure Prometheus to scrape the API's `/metrics`
+endpoint and add that Prometheus server as a Grafana Prometheus datasource.
+
+## LangSmith tracing
+
+The chat and upload handlers are decorated with LangSmith tracing, and the
+active agent uses LangChain components that can produce child runs. Set
+`LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, and optionally
+`LANGSMITH_PROJECT=openrag` in the backend `.env`. The backend sets
+`LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true` before importing
+the application, so trace payloads are redacted; do not disable this for real
+banking data without an approved data-handling policy.
+
+LangSmith traces are distinct from Prometheus metrics: traces help investigate
+individual agent/tool runs, while Prometheus/Grafana help monitor aggregate API
+behavior.
+
+## API endpoints
+
+| Method | Path | Purpose | Authentication |
+| --- | --- | --- | --- |
+| `GET` | `/` | Basic API health response. | None |
+| `POST` | `/RAG/upload` | Uploads a document for parsing, chunking, and indexing. | No auth dependency is currently applied to this route. |
+| `POST` | `/RAG/chat` | Runs the authenticated banking assistant. | Keycloak bearer token required. |
+| `GET` | `/metrics` | Prometheus metrics emitted by FastAPI instrumentation. | None; keep the API private or restrict access at the network layer. |
+
+Uploads are rate-limited to 15 requests per minute per IP; chat is limited to 5
+requests per minute per IP. The frontend currently displays uploads from the
+current browser session; the API does not provide a complete document listing or
+delete endpoint.
+
+## Evaluation
+
+After a chat response, FastAPI schedules retrieval and generation evaluation as
+background tasks. The evaluator modules use DeepEval with an Ollama judge and
+write scores/reasons to the `banking_rag` MongoDB database:
+
+- Retrieval: contextual relevance.
+- Generation: faithfulness and answer relevance.
+
+The separate `deepEval/evaluate_rag.py` file is a draft evaluation example and
+is not called by the API. It references application symbols that are not
+defined in that file, so treat it as a scaffold rather than a ready-to-run test.
+
+## Known limitations and security notes
+
+- **Protect uploads before deployment.** `POST /RAG/upload` currently has no
+  Keycloak dependency, even though chat does. Do not expose it publicly without
+  adding authorization and appropriate file-size/type controls.
+- **Review collection recreation.** `qdrantDb/qdrant_store.py` currently calls
+  Qdrant with `force_recreate=True`; repeated uploads may recreate the collection
+  and remove previously indexed documents. Confirm this behavior before loading
+  a lasting knowledge base.
+- **Keep secrets out of Git.** Use `.env.example` for placeholders and keep real
+  credentials in an ignored `.env`. If a real `.env` has already been committed,
+  ignoring it does not untrack it or remove it from Git history. This repository
+  currently tracks `.env`; after reviewing the change, remove it from tracking
+  with `git rm --cached .env` and rotate any credentials that were exposed.
+- **PII checks are pattern-based.** The output validator masks a small set of
+  common identifiers and checks a few unsafe-claim phrases. It is not a
+  comprehensive privacy, fraud, or financial-advice safety system.
+- **Restrict observability endpoints.** The monitoring setup is for local
+  development. Add authentication/network restrictions and retention policies
+  before exposing Prometheus, Grafana, or metrics endpoints outside localhost.
+- **Use data controls for external services.** Model providers, Portkey, and
+  LangSmith may process data according to their configuration and policies.
+  Never use real customer data until those controls have been reviewed.
+- **No production deployment configuration is included.** TLS, managed
+  credentials, backups, tenant isolation, migrations, and production-grade
+  authorization still need to be designed.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Frontend cannot reach the API | Verify the backend is listening on port 8000 and `VITE_API_BASE_URL` points to it. |
+| Browser reports a CORS error | Add the frontend origin to `BACKEND_CORS_ORIGINS` and restart FastAPI. |
+| Chat returns `401` | Verify Keycloak URL/realm, token issuer, client settings, and that the browser is signed in. |
+| Chat cannot retrieve uploaded documents | Confirm Qdrant is reachable and `COLLECTION_NAME` matches `banking_knowledge_base`. |
+| Upload fails during parsing | Check that the selected file is supported and the required loader dependencies are installed. |
+| Grafana dashboard says “No data” | Ensure the API is running, `/metrics` responds, Prometheus target status is `UP`, and Docker can reach `host.docker.internal:8000`. |
+| No LangSmith traces appear | Check `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, network access, and the selected LangSmith project. |
+| MCP tool setup fails | Check MySQL environment settings and that the MCP server can import `database.py` and reach the `employees` table. |
+
+## License
+
+No license file is currently included. Add a license before redistributing this
+project.

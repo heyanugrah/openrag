@@ -1,6 +1,8 @@
 qdrant-client
 langchain-qdrant
+langchain-text-splitters
 python-dotenv
+docx2txt
 langchain-community
 langchain_gemini
 langchain-google-genai
@@ -14,6 +16,7 @@ langchain-core
 langchain-classic
 langchain_huggingface
 pydantic
+pydantic-settings
 sentence-transformers
 redis
 portkey-ai
@@ -34,3 +37,4 @@ PyJWT[crypto]
 httpx
 guardrails-ai #rag secuirty
 langsmith
+prometheus-fastapi-instrumentator
