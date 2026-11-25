@@ -50,17 +50,17 @@ PII_PATTERNS = [
 
 
 # ==========================================================
-# 2. SENSITIVE BANKING INFORMATION DETECTION
+# 2. SENSITIVE INFORMATION DETECTION
 # ==========================================================
-# These patterns identify sensitive banking information
-# when it appears with a recognizable label.
+# These patterns identify sensitive information when it
+# appears with a recognizable label.
 #
 # The sensitive value is masked to reduce accidental exposure.
 
 
-BANKING_PATTERNS = [
+SENSITIVE_DATA_PATTERNS = [
 
-    # Detects labelled bank account numbers.
+    # Detects labelled account numbers.
     # Example: Account Number: 123456789012
     (
         "ACCOUNT_NUMBER",
@@ -91,27 +91,7 @@ BANKING_PATTERNS = [
 
 
 # ==========================================================
-# 3. FINANCIAL SAFETY VALIDATION
-# ==========================================================
-# These patterns identify a few potentially misleading
-# financial claims in the generated response.
-#
-# Example:
-# "This investment provides guaranteed returns."
-#
-# This is only a basic policy check. It is not a complete
-# financial advice or safety classifier.
-
-
-UNSAFE_FINANCIAL_CLAIMS = [
-    r"\bguaranteed\s+returns?\b",
-    r"\brisk[- ]free\s+investment\b",
-    r"\bdouble\s+your\s+money\s+guaranteed\b",
-]
-
-
-# ==========================================================
-# 4. MAIN OUTPUT VALIDATION FUNCTION
+# 3. MAIN OUTPUT VALIDATION FUNCTION
 # ==========================================================
 # This function validates the LLM-generated response
 # before it is returned to the API user.
@@ -119,9 +99,8 @@ UNSAFE_FINANCIAL_CLAIMS = [
 # Validation steps:
 # 1. Check whether the response is empty.
 # 2. Detect and mask PII.
-# 3. Detect and mask sensitive banking information.
-# 4. Check for potentially misleading financial claims.
-# 5. Return the sanitized response if all checks pass.
+# 3. Detect and mask sensitive labelled information.
+# 4. Return the sanitized response.
 
 
 def validate_llm_output(answer: str) -> str:
@@ -140,8 +119,8 @@ def validate_llm_output(answer: str) -> str:
             answer
         )
 
-    # Step 3: Detect and mask sensitive banking information.
-    for label, pattern in BANKING_PATTERNS:
+    # Step 3: Detect and mask sensitive labelled information.
+    for label, pattern in SENSITIVE_DATA_PATTERNS:
 
         # Preserve the label but replace the sensitive value.
         answer = pattern.sub(
@@ -151,28 +130,15 @@ def validate_llm_output(answer: str) -> str:
             answer
         )
 
-    # Step 4: Check whether the response contains
-    # potentially misleading financial claims.
-    for pattern in UNSAFE_FINANCIAL_CLAIMS:
-
-        if re.search(pattern, answer, re.IGNORECASE):
-
-            # Reject the response instead of returning
-            # a potentially misleading financial statement.
-            raise ValueError(
-                "Response contains a potentially misleading "
-                "financial claim."
-            )
-
-    # Step 5: Return the validated and sanitized response.
+    # Step 4: Return the validated and sanitized response.
     return answer
 
 
 # ==========================================================
-# 5. LOCAL TESTING
+# 4. LOCAL TESTING
 # ==========================================================
 # Run this file directly to test the output validation logic.
-# This does not call the LLM or the BankingRAG API.
+# This does not call the LLM or the RAG API.
 
 
 # if __name__ == "__main__":

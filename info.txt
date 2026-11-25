@@ -1,0 +1,3 @@
+docker exec keycloak mkdir -p /opt/keycloak/themes
+docker cp "C:\Users\chethana\Desktop\BankingRAG\keycloak\themes\openrag" keycloak:/opt/keycloak/themes/
+docker restart keycloak

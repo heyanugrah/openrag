@@ -20,7 +20,7 @@ redis_client = redis.Redis.from_url(os.getenv("REDIS_URL"))
 # 2. Enable Redis Caching globally (replace the SQLite line)
 set_llm_cache(RedisCache(redis_=redis_client))
 
-async def get_banking_agent():
+async def get_rag_agent():
 
     #1. Initialize the generative LLM
     llm = ChatOllama(

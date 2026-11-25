@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 KEYCLOAK_URL = os.getenv("KEYCLOAK_URL", "http://localhost:8080")
-REALM = os.getenv("KEYCLOAK_REALM", "banking-realm")
+REALM = os.getenv("KEYCLOAK_REALM", "openrag")
 CLIENT_ID = os.getenv("KEYCLOAK_CLIENT_ID", "fastapi-app")
 
 JWKS_URL = f"{KEYCLOAK_URL}/realms/{REALM}/protocol/openid-connect/certs"

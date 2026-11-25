@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ArrowUp,
   BadgeCheck,
-  Banknote,
   BookOpen,
   Check,
   CheckCircle2,
@@ -24,7 +23,13 @@ import {
   Upload,
   X,
 } from '@lucide/vue'
-import { sendChatMessage, uploadDocument } from './api'
+import {
+  getConversationHistory,
+  listConversations,
+  sendChatMessage,
+  uploadDocument,
+  type ConversationSummary,
+} from './api'
 import {
   getAccessToken,
   getAuthenticatedUsername,
@@ -53,13 +58,17 @@ type DocumentItem = {
 
 const activeView = ref<ViewName>('chat')
 const messages = ref<Message[]>([])
+const conversations = ref<ConversationSummary[]>([])
 const documents = ref<DocumentItem[]>([])
 const draft = ref('')
-const threadId = ref(crypto.randomUUID())
+const threadId = ref<string>(crypto.randomUUID())
 const isSending = ref(false)
 const authState = ref<'loading' | 'ready' | 'error'>('loading')
 const username = ref<string | null>(null)
 const authError = ref('')
+const historyError = ref('')
+const historyLoading = ref(false)
+const openingConversationId = ref<string | null>(null)
 const uploadInput = ref<HTMLInputElement | null>(null)
 const messageList = ref<HTMLElement | null>(null)
 const composer = ref<HTMLTextAreaElement | null>(null)
@@ -73,14 +82,14 @@ const readyDocuments = computed(
 
 const suggestions = [
   {
-    icon: Banknote,
-    title: 'Understand a policy',
-    prompt: 'Can you summarize the key points in our uploaded banking policies?',
+    icon: BookOpen,
+    title: 'Summarize a document',
+    prompt: 'Can you summarize the key points in the documents I uploaded?',
   },
   {
     icon: ShieldCheck,
-    title: 'Explore compliance',
-    prompt: 'What compliance requirements should I know about?',
+    title: 'Find a requirement',
+    prompt: 'What steps or requirements are described in my uploaded documents?',
   },
   {
     icon: CircleHelp,
@@ -94,6 +103,7 @@ onMounted(async () => {
     await initializeAuth()
     username.value = getAuthenticatedUsername()
     authState.value = 'ready'
+    if (isAuthenticated.value) await refreshConversationList()
   } catch {
     authState.value = 'error'
     authError.value = 'Could not connect to sign-in. Check your Keycloak settings and try again.'
@@ -110,7 +120,24 @@ watch(
   },
 )
 
+async function refreshConversationList() {
+  if (!isAuthenticated.value) return
+
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const token = await getAccessToken()
+    conversations.value = await listConversations(token)
+  } catch (error) {
+    historyError.value =
+      error instanceof Error ? error.message : 'Could not load saved conversations.'
+  } finally {
+    historyLoading.value = false
+  }
+}
+
 function startNewConversation() {
+  if (isSending.value || openingConversationId.value) return
   messages.value = []
   threadId.value = crypto.randomUUID()
   activeView.value = 'chat'
@@ -118,11 +145,38 @@ function startNewConversation() {
   nextTick(() => composer.value?.focus())
 }
 
+async function openConversation(conversationId: string) {
+  if (isSending.value || openingConversationId.value) return
+
+  openingConversationId.value = conversationId
+  historyError.value = ''
+  try {
+    const token = await getAccessToken()
+    const conversation = await getConversationHistory(conversationId, token)
+    threadId.value = conversation.thread_id
+    messages.value = conversation.messages.map((message) => ({
+      id: crypto.randomUUID(),
+      role: message.role,
+      text: message.content,
+    }))
+    activeView.value = 'chat'
+    mobileMenuOpen.value = false
+    await nextTick()
+    composer.value?.focus()
+  } catch (error) {
+    historyError.value =
+      error instanceof Error ? error.message : 'Could not open this conversation.'
+  } finally {
+    openingConversationId.value = null
+  }
+}
+
 async function submitMessage(text = draft.value) {
   const query = text.trim()
   if (!query || isSending.value || !isAuthenticated.value) return
 
   messages.value.push({ id: crypto.randomUUID(), role: 'user', text: query })
+  const activeThreadId = threadId.value
   draft.value = ''
   isSending.value = true
   await nextTick()
@@ -130,7 +184,7 @@ async function submitMessage(text = draft.value) {
 
   try {
     const token = await getAccessToken()
-    const response = await sendChatMessage(query, threadId.value, token)
+    const response = await sendChatMessage(query, activeThreadId, token)
     messages.value.push({
       id: crypto.randomUUID(),
       role: 'assistant',
@@ -145,6 +199,7 @@ async function submitMessage(text = draft.value) {
     })
   } finally {
     isSending.value = false
+    await refreshConversationList()
     await nextTick()
     composer.value?.focus()
   }
@@ -233,9 +288,9 @@ async function signOut() {
 <template>
   <div class="app-shell">
     <aside class="sidebar" :class="{ 'sidebar-open': mobileMenuOpen }">
-      <a class="brand" href="#" aria-label="Ledger home" @click.prevent="activeView = 'chat'">
+      <a class="brand" href="#" aria-label="OpenRAG home" @click.prevent="activeView = 'chat'">
         <span class="brand-mark"><span></span><span></span><span></span></span>
-        <span class="brand-name">ledger<span class="brand-period">.</span></span>
+        <span class="brand-name">openrag<span class="brand-period">.</span></span>
       </a>
 
       <div class="workspace-label">WORKSPACE</div>
@@ -262,15 +317,50 @@ async function signOut() {
 
       <div class="sidebar-divider"></div>
       <div class="sidebar-section-heading">
-        <span>YOUR WORKSPACE</span>
-        <button class="icon-button sidebar-add" aria-label="Start a new chat" @click="startNewConversation">
+        <span>CONVERSATIONS</span>
+        <button
+          class="icon-button sidebar-add"
+          aria-label="Start a new chat"
+          :disabled="isSending || Boolean(openingConversationId)"
+          @click="startNewConversation"
+        >
           <Plus :size="16" />
         </button>
       </div>
-      <button class="conversation-link" @click="startNewConversation">
+      <button
+        class="conversation-link"
+        :disabled="isSending || Boolean(openingConversationId)"
+        @click="startNewConversation"
+      >
         <MessageCircle :size="16" />
         <span>New conversation</span>
       </button>
+      <div class="conversation-history">
+        <button
+          v-for="conversation in conversations"
+          :key="conversation.thread_id"
+          class="conversation-link conversation-link-history"
+          :class="{
+            'conversation-link-current':
+              threadId === conversation.thread_id && messages.length > 0,
+          }"
+          :title="conversation.title"
+          :disabled="isSending || Boolean(openingConversationId)"
+          @click="openConversation(conversation.thread_id)"
+        >
+          <MessageCircle :size="15" />
+          <span>{{ conversation.title }}</span>
+        </button>
+      </div>
+      <p v-if="historyLoading" class="conversation-history-status" aria-live="polite">
+        Loading conversations…
+      </p>
+      <p v-else-if="historyError" class="conversation-history-status conversation-history-error" role="alert">
+        {{ historyError }}
+      </p>
+      <p v-else-if="isAuthenticated && conversations.length === 0" class="conversation-history-status">
+        No saved conversations yet
+      </p>
 
       <div class="sidebar-spacer"></div>
       <div class="sidebar-security">
@@ -349,10 +439,10 @@ async function signOut() {
         >
           <div v-if="messages.length === 0" class="welcome-state">
             <div class="welcome-icon"><Sparkles :size="21" :stroke-width="1.7" /></div>
-            <p class="eyebrow">YOUR BANKING KNOWLEDGE, IN CONVERSATION</p>
-            <h1>Good questions<br /><span>make better decisions.</span></h1>
+            <p class="eyebrow">YOUR KNOWLEDGE, IN CONVERSATION</p>
+            <h1>Good questions<br /><span>make clearer answers.</span></h1>
             <p class="welcome-copy">
-              Ask about your banking documents, policies, and processes. Get thoughtful answers grounded in your knowledge base.
+              Ask questions about your uploaded documents and get answers grounded in your knowledge base.
             </p>
 
             <div class="suggestion-grid">
@@ -386,7 +476,7 @@ async function signOut() {
           <div v-else ref="messageList" class="message-list" aria-live="polite">
             <div class="conversation-heading">
               <div>
-                <span class="eyebrow">BANKING KNOWLEDGE ASSISTANT</span>
+                <span class="eyebrow">DOCUMENT ASSISTANT</span>
                 <h1>Your conversation</h1>
               </div>
               <button class="new-chat-button" @click="startNewConversation">
@@ -405,7 +495,7 @@ async function signOut() {
               </div>
               <div class="message-body">
                 <div class="message-meta">
-                  <strong>{{ message.role === 'user' ? 'You' : 'Ledger assistant' }}</strong>
+                  <strong>{{ message.role === 'user' ? 'You' : 'OpenRAG assistant' }}</strong>
                   <span>{{ message.failed ? 'Unable to respond' : '' }}</span>
                 </div>
                 <p>{{ message.text }}</p>
@@ -414,7 +504,7 @@ async function signOut() {
             <article v-if="isSending" class="message-row message-assistant">
               <div class="message-avatar assistant-avatar"><span class="mini-brand-mark"><i></i><i></i><i></i></span></div>
               <div class="message-body">
-                <div class="message-meta"><strong>Ledger assistant</strong></div>
+                <div class="message-meta"><strong>OpenRAG assistant</strong></div>
                 <div class="typing-indicator" aria-label="Assistant is responding"><i></i><i></i><i></i></div>
               </div>
             </article>
@@ -439,7 +529,7 @@ async function signOut() {
                 v-model="draft"
                 rows="1"
                 aria-label="Message"
-                placeholder="Ask a question about your banking knowledge…"
+                placeholder="Ask a question about your documents…"
                 :disabled="!isAuthenticated || isSending"
                 @input="handleComposerInput"
                 @keydown.enter.exact.prevent="submitMessage()"
@@ -529,7 +619,7 @@ async function signOut() {
             <div>
               <span class="eyebrow">YOUR REFERENCE LIBRARY</span>
               <h1>Knowledge base</h1>
-              <p>Documents added here help ground your assistant's answers in your banking knowledge.</p>
+              <p>Documents added here help ground your assistant's answers in your knowledge base.</p>
             </div>
             <button class="primary-action" @click="openFilePicker">
               <Plus :size="17" /> Add documents
@@ -575,13 +665,13 @@ async function signOut() {
           <div v-else class="documents-empty">
             <span class="empty-folder-icon"><FolderOpen :size="23" /></span>
             <strong>Your library is ready for its first document</strong>
-            <span>Upload a policy, guide or other supported document to give the assistant more context.</span>
+            <span>Upload a handbook, guide or other supported document to give the assistant more context.</span>
             <button class="secondary-action" @click="openFilePicker"><Upload :size="15" /> Choose a document</button>
           </div>
 
           <div class="knowledge-footnote">
             <ShieldCheck :size="15" />
-            <span>Only TXT, PDF, DOC and DOCX files are supported. Uploads are processed by your Banking RAG service.</span>
+            <span>Only TXT, PDF, DOC and DOCX files are supported. Uploads are processed by your OpenRAG service.</span>
           </div>
         </div>
       </section>

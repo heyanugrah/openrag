@@ -24,7 +24,7 @@ portkey_headers = createHeaders(
 )
 
 
-async def get_banking_agent():
+async def get_rag_agent():
 
     print("Port key Based Logic")
     

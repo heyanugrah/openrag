@@ -3,7 +3,7 @@ from langchain_classic.retrievers import ContextualCompressionRetriever
 from langchain_ollama import OllamaEmbeddings
 from langchain_qdrant import QdrantVectorStore
 from qdrant_client import QdrantClient
-from langchain_core.tools import create_retriever_tool, tool
+from langchain_core.tools import create_retriever_tool
 import os
 from langchain_community.document_compressors import FlashrankRerank
 from MCP.mcp_client import load_mcp_tools
@@ -22,7 +22,7 @@ def _get_retriever_tool():
     client = QdrantClient(url=os.getenv("QDRANT_URL"))
     vector_db = QdrantVectorStore(
         client=client,
-        collection_name="banking_knowledge_base",
+        collection_name=os.getenv("COLLECTION_NAME", "knowledge_base"),
         embedding=embeddings
     )
 
@@ -49,19 +49,13 @@ def _get_retriever_tool():
 
     return create_retriever_tool(
         compression_retriever,
-        name="banking_policy_retriever",
-        description="Searches and returns information regarding banking policies, account rules, and FAQs. Always use this tool when the user asks about bank documentation or rules."
+        name="document_retriever",
+        description=(
+            "Searches uploaded documents for information relevant to the user's "
+            "question. Use this tool to ground answers in the knowledge base; "
+            "if the documents do not contain the answer, say you don't know."
+        )
     )
-
-@tool
-def calculate_emi(principal: float, annual_interest_rate: float, years: int) -> float:
-    """Calculates the Equated Monthly Installment (EMI) for a home or auto loan."""
-    print("emi tool called")
-    r = annual_interest_rate / (12 * 100)
-    n = years * 12
-    emi = (principal * r * (1 + r) ** n) / ((1 + r) ** n - 1)
-    return round(emi, 2)
-
 
 # --- Master Tool List ---
 async def get_all_tools():
@@ -69,6 +63,5 @@ async def get_all_tools():
 
     return [
         _get_retriever_tool(),
-        calculate_emi,
         *(await load_mcp_tools()),
     ]

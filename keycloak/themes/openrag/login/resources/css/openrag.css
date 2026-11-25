@@ -1,0 +1,205 @@
+:root {
+  --openrag-ink: #17231f;
+  --openrag-muted: #78817e;
+  --openrag-green: #27725b;
+  --openrag-green-dark: #1d5e49;
+  --openrag-line: #e8ebe8;
+  --openrag-panel: #ffffff;
+}
+
+.login-pf {
+  background: none;
+}
+
+.login-pf body {
+  min-height: 100vh;
+  color: var(--openrag-ink);
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(39, 114, 91, 0.1), transparent 42%),
+    #f6f7f5;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.login-pf .container {
+  width: 100%;
+  max-width: 1120px;
+  padding: 48px 24px;
+}
+
+#kc-container-wrapper {
+  position: static;
+  width: 100%;
+  padding: 0;
+}
+
+#kc-header {
+  color: var(--openrag-ink);
+  text-align: center;
+}
+
+#kc-header-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 0 0 18px;
+  color: var(--openrag-muted);
+  font-size: 0;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.5;
+  text-transform: none;
+}
+
+#kc-header-wrapper::before {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  background: url("../img/openrag-icon.svg") center / cover no-repeat;
+  content: "";
+}
+
+#kc-header-wrapper::after {
+  color: var(--openrag-ink);
+  content: "OpenRAG";
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -1.3px;
+}
+
+.login-pf-page {
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+.login-pf-page .card-pf {
+  max-width: 460px;
+  padding: 36px;
+  border: 1px solid var(--openrag-line);
+  border-top: 0;
+  border-radius: 16px;
+  background: var(--openrag-panel);
+  box-shadow: 0 20px 60px rgba(23, 35, 31, 0.08);
+}
+
+h1#kc-page-title {
+  margin: 0 0 24px;
+  color: var(--openrag-ink);
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+}
+
+#kc-content-wrapper,
+#kc-form-wrapper {
+  margin-top: 0;
+}
+
+.login-pf-page .form-group {
+  margin-bottom: 18px;
+}
+
+.login-pf-page label {
+  margin-bottom: 7px;
+  color: #47544e;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.login-pf-page .form-control,
+.login-pf-page input[type="text"],
+.login-pf-page input[type="password"],
+.login-pf-page input[type="email"],
+.login-pf-page input[type="number"] {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dfe5e0;
+  border-radius: 7px;
+  color: var(--openrag-ink);
+  background: #fff;
+  box-shadow: none;
+  font: inherit;
+}
+
+.login-pf-page .form-control:focus,
+.login-pf-page input:focus {
+  border-color: #83b49a;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(39, 114, 91, 0.12);
+}
+
+.login-pf-page a {
+  color: var(--openrag-green);
+  font-weight: 600;
+}
+
+.login-pf-page a:hover {
+  color: var(--openrag-green-dark);
+}
+
+#kc-form-buttons {
+  margin-top: 24px;
+}
+
+#kc-form-buttons .btn-primary,
+.login-pf-page .btn-primary,
+.login-pf-page .pf-c-button.pf-m-primary {
+  width: 100%;
+  min-height: 45px;
+  border: 1px solid var(--openrag-green);
+  border-radius: 7px;
+  color: #fff;
+  background: var(--openrag-green);
+  font-size: 14px;
+  font-weight: 650;
+  box-shadow: none;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+#kc-form-buttons .btn-primary:hover,
+.login-pf-page .btn-primary:hover,
+.login-pf-page .pf-c-button.pf-m-primary:hover {
+  border-color: var(--openrag-green-dark);
+  background: var(--openrag-green-dark);
+}
+
+.login-pf-page .login-pf-signup {
+  margin-top: 20px;
+  color: var(--openrag-muted);
+  font-size: 13px;
+}
+
+#kc-info-wrapper {
+  border-radius: 0 0 16px 16px;
+  color: var(--openrag-muted);
+  background: #f8faf8;
+}
+
+.login-pf-page .alert {
+  border-radius: 8px;
+}
+
+.login-pf-page .alert-error {
+  border-color: #f0dfdd;
+  color: #9b5550;
+  background: #fcf7f6;
+}
+
+.login-pf-page .alert-success {
+  border-color: #dcebe1;
+  color: #316a52;
+  background: #f3f8f4;
+}
+
+@media (max-width: 767px) {
+  .login-pf .container {
+    padding: 24px 16px;
+  }
+
+  .login-pf-page .card-pf {
+    padding: 28px 22px;
+    border: 1px solid var(--openrag-line);
+    border-radius: 14px;
+    box-shadow: 0 12px 36px rgba(23, 35, 31, 0.07);
+  }
+}

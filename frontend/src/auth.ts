@@ -2,9 +2,13 @@ import Keycloak from 'keycloak-js'
 
 const keycloak = new Keycloak({
   url: import.meta.env.VITE_KEYCLOAK_URL || 'http://localhost:8080',
-  realm: import.meta.env.VITE_KEYCLOAK_REALM || 'banking_realm',
-  clientId: import.meta.env.VITE_KEYCLOAK_CLIENT_ID || 'banking-rag-frontend',
+  realm: import.meta.env.VITE_KEYCLOAK_REALM || 'openrag',
+  clientId: import.meta.env.VITE_KEYCLOAK_CLIENT_ID || 'openrag-frontend',
 })
+
+function getApplicationRedirectUri(): string {
+  return new URL('/', window.location.origin).toString()
+}
 
 export async function initializeAuth(): Promise<boolean> {
   return keycloak.init({
@@ -23,11 +27,11 @@ export function getAuthenticatedUsername(): string | null {
 }
 
 export async function login(): Promise<void> {
-  await keycloak.login({ redirectUri: window.location.origin })
+  await keycloak.login({ redirectUri: getApplicationRedirectUri() })
 }
 
 export async function logout(): Promise<void> {
-  await keycloak.logout({ redirectUri: window.location.origin })
+  await keycloak.logout({ redirectUri: getApplicationRedirectUri() })
 }
 
 export async function getAccessToken(): Promise<string> {

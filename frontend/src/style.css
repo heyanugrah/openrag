@@ -63,6 +63,13 @@ button:focus-visible, textarea:focus-visible, a:focus-visible {
 .icon-button:hover { color: #28684f; background: #eff5f1; }
 .sidebar-add { width: 26px; height: 26px; margin: -6px -4px -6px 0; }
 .conversation-link { margin-top: 7px; padding: 10px 11px; color: #7d8582; font-size: 12px; }
+.conversation-link:disabled { opacity: .6; cursor: wait; }
+.conversation-history { display: grid; gap: 3px; max-height: 250px; overflow-y: auto; margin-top: 5px; scrollbar-color: #d8e0d9 transparent; scrollbar-width: thin; }
+.conversation-link-history { min-width: 0; margin-top: 0; padding: 9px 11px; font-size: 11px; }
+.conversation-link-history > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-link-current { color: #27694f; background: #edf5f0; font-weight: 600; }
+.conversation-history-status { margin: 8px 11px; color: #929a96; font-size: 10px; line-height: 1.5; }
+.conversation-history-error { color: #a45b54; }
 .sidebar-spacer { flex: 1; min-height: 60px; }
 .sidebar-security { display: flex; align-items: center; gap: 9px; padding: 12px 10px; border: 1px solid #e8eee9; border-radius: 8px; background: #fbfcfb; }
 .security-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px; color: #3a7b60; border-radius: 7px; background: #edf5ef; }

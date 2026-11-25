@@ -1,17 +1,16 @@
 <div align="center">
-  <img src="assets/openrag-icon.svg" alt="OpenRAG icon" width="104" height="104" />
+  <img src="assets/openrag-icon.svg" alt="OpenRAG fox logo" width="104" height="104" />
   <h1>OpenRAG</h1>
-  <p><strong>A document-grounded banking assistant built with RAG, tools, and observability.</strong></p>
+  <p><strong>A document-grounded assistant built with RAG, tools, and observability.</strong></p>
 </div>
 
-OpenRAG is a full-stack application for uploading banking reference documents and
+OpenRAG is a full-stack application for uploading reference documents and
 asking questions grounded in those documents. It combines a Vue 3 web client,
 FastAPI, a LangChain/LangGraph agent, Qdrant vector search, Keycloak
 authentication, an MCP tool server, and quality/operations instrumentation.
 
-> **Development project:** this repository is not a certified banking, financial,
-> compliance, or production security system. Review the security notes below
-> before using real customer or employee data.
+> **Development project:** this repository is not a production-ready security or
+> privacy system. Review the security notes below before using sensitive data.
 
 ## Contents
 
@@ -42,7 +41,7 @@ flowchart LR
     API -->|POST /RAG/upload| LOAD[LangChain document loaders]
     LOAD --> CHUNK[Recursive text splitting]
     CHUNK --> EMB[Ollama embeddings<br/>nomic-embed-text]
-    EMB --> Q[(Qdrant<br/>banking_knowledge_base)]
+    EMB --> Q[(Qdrant<br/>knowledge_base)]
 
     API -->|POST /RAG/chat| AUTH[JWT verification]
     AUTH --> IN[Input validation<br/>Guardrails + custom checks]
@@ -51,7 +50,6 @@ flowchart LR
     PORTKEY --> MODEL[Configured LLM provider/model]
     AGENT --> RETRIEVE[Qdrant retriever<br/>FlashRank reranking]
     RETRIEVE --> Q
-    AGENT --> EMI[EMI calculator tool]
     AGENT --> MCPCLIENT[MCP client]
     MCPCLIENT --> MCPSERVER[MCP server process]
     MCPSERVER --> MYSQL[(MySQL<br/>employee lookup)]
@@ -83,9 +81,11 @@ reachable using the settings below.
 4. FastAPI verifies chat tokens against the Keycloak realm's JWKS endpoint.
 
 The browser client should be a **public** Keycloak client with Standard Flow and
-PKCE/S256 enabled. Allow the frontend origin (normally
-`http://localhost:5173`) as a redirect URI and web origin. The browser client ID
-and backend realm settings must refer to the same Keycloak setup.
+PKCE/S256 enabled. Allow each frontend origin (normally `http://localhost:5173`
+and `http://127.0.0.1:5173`) as a redirect URI and web origin, and add the
+corresponding root URLs with trailing slashes to **Valid post logout redirect
+URIs**. The browser client ID and backend realm settings must refer to the same
+Keycloak setup.
 
 ### 2. Document ingestion
 
@@ -96,21 +96,24 @@ and backend realm settings must refer to the same Keycloak setup.
 4. `qdrantDb/qdrant_store.py` embeds chunks with Ollama's
    `nomic-embed-text` model and writes them to the configured Qdrant collection.
 
-The retriever in `RAG/tools.py` currently uses the collection name
-`banking_knowledge_base`; keep `COLLECTION_NAME` set to the same value.
+The retriever in `RAG/tools.py` uses `COLLECTION_NAME`, which defaults to
+`knowledge_base`, so ingestion and retrieval use the same Qdrant collection.
 
 ### 3. Chat and retrieval
 
 1. FastAPI authenticates the bearer token and validates the query.
 2. The agent in `agent/agent.py` is created with the configured chat model via
    `ChatOpenAI` and the Portkey gateway, with Portkey semantic-cache settings.
-3. The agent can call the Qdrant policy retriever, the EMI calculator, and tools
-   discovered from the local MCP server.
-4. MongoDB stores LangGraph checkpoints keyed by the conversation thread ID.
-5. The response passes through output validation and PII/banking-data masking
+3. The agent can search uploaded documents with the Qdrant retriever and call
+   tools discovered from the local MCP server.
+4. MongoDB stores LangGraph checkpoints keyed by the conversation thread ID and
+   an owner-scoped record in `openrag.conversations`.
+5. The response passes through output validation and sensitive-data masking
    before it is returned to the frontend.
 6. Retrieval and generation evaluations are scheduled as FastAPI background
    tasks and save their results in MongoDB.
+7. The authenticated user can list and reopen their conversations through
+   `GET /RAG/conversations` and `GET /RAG/conversations/{thread_id}`.
 
 ### 4. Monitoring and tracing
 
@@ -118,7 +121,7 @@ The retriever in `RAG/tools.py` currently uses the collection name
   endpoint. **Grafana** reads those metrics from Prometheus for dashboards.
 - **LangSmith** traces the application/agent execution path for debugging.
   Input and output payloads are hidden by the backend configuration to avoid
-  sending prompts and banking content to the trace service.
+  sending prompts and document content to the trace service.
 
 These are complementary: Prometheus/Grafana show service-level traffic and
 latency; LangSmith helps inspect individual AI runs and their steps.
@@ -128,11 +131,12 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | Path | Responsibility |
 | --- | --- |
 | `main.py` | Creates the FastAPI app, configures CORS, rate limiting, metrics, and routes. |
-| `RAG/router.py` | Upload and chat endpoints; orchestrates ingestion, authentication, agent execution, validation, and background evaluation. |
+| `RAG/router.py` | Upload, chat, and authenticated conversation-history endpoints; orchestrates ingestion, agent execution, validation, and background evaluation. |
 | `RAG/load_document.py` | Loads text, PDF, and Word documents. |
 | `RAG/chunker.py` | Splits loaded documents into overlapping text chunks. |
 | `RAG/models.py` | Pydantic request models, including the chat request. |
-| `RAG/tools.py` | Qdrant retrieval/reranking tool, EMI calculator, and MCP tool registration. |
+| `RAG/conversation_store.py` | Associates MongoDB conversation checkpoints with their authenticated owner and serves conversation history. |
+| `RAG/tools.py` | Qdrant retrieval/reranking tool and MCP tool registration. |
 | `RAG/standarragretrieval.py` | Standalone standard-RAG example; not the active API chat path. |
 | `qdrantDb/qdrant_store.py` | Embeds and writes uploaded chunks to Qdrant. |
 | `agent/agent.py` | Active LangChain agent setup, Portkey model configuration, and MongoDB checkpointer. |
@@ -164,7 +168,7 @@ dependencies and scripts are declared in `frontend/package.json`.
 | `langchain-qdrant`, `qdrant-client` | Qdrant vector-store integration and client. |
 | `langchain-text-splitters` | Recursive text splitting used during ingestion. |
 | `langgraph-checkpoint-mongodb`, `pymongo` | Conversation checkpoints and MongoDB evaluation result storage. |
-| `flashrank` | Reranks Qdrant search results in the policy retriever. |
+| `flashrank` | Reranks Qdrant search results in the document retriever. |
 | `mcp` | MCP client/server protocol used to expose employee lookup as an agent tool. |
 | `sqlalchemy`, `pymysql`, `pydantic-settings` | MySQL connection, SQL sessions, and typed database settings for the MCP server. |
 | `langsmith` | LangChain/LangGraph run tracing. |
@@ -221,8 +225,8 @@ Then edit `.env` and set the service URLs and credentials for your environment.
 The example contains placeholders, not working credentials. In particular:
 
 - Set `UPLOAD_DIR` to a writable directory.
-- Point `QDRANT_URL` at Qdrant and keep `COLLECTION_NAME=banking_knowledge_base`
-  so ingestion and retrieval address the same collection.
+- Point `QDRANT_URL` at Qdrant and set `COLLECTION_NAME` to the collection used
+  for document ingestion and retrieval (defaults to `knowledge_base`).
 - Set `OLLAMA_URL` to the Ollama service used for embeddings/evaluation.
 - Configure `PORTKEY_GATEWAY_URL`, `LLM_PROVIDER`, `LLM_MODEL`, and
   `PROVIDER_API_KEY` for the active agent's model gateway.
@@ -246,6 +250,15 @@ Set `VITE_API_BASE_URL`, `VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, and
 `VITE_KEYCLOAK_CLIENT_ID` in `frontend/.env`. The browser's Keycloak client
 should be public, with Standard Flow and PKCE/S256 enabled. Do not put backend
 secrets in frontend variables; Vite variables are delivered to the browser.
+
+### OpenRAG Keycloak login theme
+
+The custom `openrag` login theme is in `keycloak/themes/openrag`. To use it with
+a Keycloak container, mount that folder at `/opt/keycloak/themes/openrag` and
+restart Keycloak. In the Admin Console, select the realm, open **Realm
+Settings → Themes**, choose **openrag** as the **Login theme**, and save. The
+theme extends Keycloak's built-in login theme and preserves its authentication
+flows and translations.
 
 ## Run the application
 
@@ -320,8 +333,8 @@ active agent uses LangChain components that can produce child runs. Set
 `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, and optionally
 `LANGSMITH_PROJECT=openrag` in the backend `.env`. The backend sets
 `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true` before importing
-the application, so trace payloads are redacted; do not disable this for real
-banking data without an approved data-handling policy.
+the application, so trace payloads are redacted; do not disable this for
+sensitive documents without an approved data-handling policy.
 
 LangSmith traces are distinct from Prometheus metrics: traces help investigate
 individual agent/tool runs, while Prometheus/Grafana help monitor aggregate API
@@ -333,19 +346,22 @@ behavior.
 | --- | --- | --- | --- |
 | `GET` | `/` | Basic API health response. | None |
 | `POST` | `/RAG/upload` | Uploads a document for parsing, chunking, and indexing. | No auth dependency is currently applied to this route. |
-| `POST` | `/RAG/chat` | Runs the authenticated banking assistant. | Keycloak bearer token required. |
+| `POST` | `/RAG/chat` | Answers questions using the uploaded-document knowledge base. | Keycloak bearer token required. |
+| `GET` | `/RAG/conversations` | Lists the authenticated user's saved conversations. | Keycloak bearer token required. |
+| `GET` | `/RAG/conversations/{thread_id}` | Loads messages from one of the authenticated user's saved conversations. | Keycloak bearer token required; other users' conversations return 404. |
 | `GET` | `/metrics` | Prometheus metrics emitted by FastAPI instrumentation. | None; keep the API private or restrict access at the network layer. |
 
-Uploads are rate-limited to 15 requests per minute per IP; chat is limited to 5
-requests per minute per IP. The frontend currently displays uploads from the
-current browser session; the API does not provide a complete document listing or
-delete endpoint.
+Uploads are rate-limited to 15 requests per minute per IP, chat to 5, and
+conversation-history reads to 30. Conversation history is available across
+devices for conversations created after this feature is deployed. Older
+checkpoints have no verified user-owner association and are not exposed in the
+account history.
 
 ## Evaluation
 
 After a chat response, FastAPI schedules retrieval and generation evaluation as
 background tasks. The evaluator modules use DeepEval with an Ollama judge and
-write scores/reasons to the `banking_rag` MongoDB database:
+write scores/reasons to the `openrag` MongoDB database:
 
 - Retrieval: contextual relevance.
 - Generation: faithfulness and answer relevance.
@@ -369,8 +385,7 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
   currently tracks `.env`; after reviewing the change, remove it from tracking
   with `git rm --cached .env` and rotate any credentials that were exposed.
 - **PII checks are pattern-based.** The output validator masks a small set of
-  common identifiers and checks a few unsafe-claim phrases. It is not a
-  comprehensive privacy, fraud, or financial-advice safety system.
+  common identifiers. It is not a comprehensive privacy or safety system.
 - **Restrict observability endpoints.** The monitoring setup is for local
   development. Add authentication/network restrictions and retention policies
   before exposing Prometheus, Grafana, or metrics endpoints outside localhost.
@@ -388,7 +403,7 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
 | Frontend cannot reach the API | Verify the backend is listening on port 8000 and `VITE_API_BASE_URL` points to it. |
 | Browser reports a CORS error | Add the frontend origin to `BACKEND_CORS_ORIGINS` and restart FastAPI. |
 | Chat returns `401` | Verify Keycloak URL/realm, token issuer, client settings, and that the browser is signed in. |
-| Chat cannot retrieve uploaded documents | Confirm Qdrant is reachable and `COLLECTION_NAME` matches `banking_knowledge_base`. |
+| Chat cannot retrieve uploaded documents | Confirm Qdrant is reachable and `COLLECTION_NAME` matches the collection used during upload. |
 | Upload fails during parsing | Check that the selected file is supported and the required loader dependencies are installed. |
 | Grafana dashboard says “No data” | Ensure the API is running, `/metrics` responds, Prometheus target status is `UP`, and Docker can reach `host.docker.internal:8000`. |
 | No LangSmith traces appear | Check `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, network access, and the selected LangSmith project. |

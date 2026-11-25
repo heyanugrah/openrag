@@ -14,7 +14,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-app = FastAPI(title="Banking RAG API")
+app = FastAPI(title="OpenRAG API")
 
 # Automatically tracks HTTP requests, latency, and exposes GET /metrics
 Instrumentator().instrument(app).expose(app)

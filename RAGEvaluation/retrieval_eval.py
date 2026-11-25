@@ -17,7 +17,7 @@ load_dotenv()
 
 # Connect to your running MongoDB container
 mongo_client = MongoClient(os.getenv("MONGODB_URL", "mongodb://localhost:27017/"))
-retrieval_eval_collection = mongo_client["banking_rag"]["retrieval_evaluations"]
+retrieval_eval_collection = mongo_client["openrag"]["retrieval_evaluations"]
 
 # Initialize local Ollama (qwen2.5:7b) as the DeepEval Judge
 local_judge = OllamaModel(

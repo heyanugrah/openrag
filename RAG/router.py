@@ -1,9 +1,15 @@
 from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter, Request,Depends
-from agent.agent import get_banking_agent
+from starlette.concurrency import run_in_threadpool
+from agent.agent import get_rag_agent
 from RAG.load_document import load_files
 from qdrantDb.qdrant_store import add_to_qdrant
 from RAG.chunker import chunk_documents
-from RAG.models import ChatRequest
+from RAG.conversation_store import (
+    get_conversation,
+    list_conversations,
+    register_conversation,
+)
+from RAG.models import ChatRequest, ConversationDetail, ConversationSummary
 from dotenv import load_dotenv
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -50,7 +56,7 @@ async def upload_file(request: Request, file : UploadFile = File(...)):
     finally:
         file.file.close()
 
-    # 4. Pass the string path to your loader (e.g., "./temp_docs/policy.pdf")
+    # 4. Pass the string path to your loader (e.g., "./temp_docs/handbook.pdf")
     try:
         # 1. Load the document
         docs = load_files(file_path)
@@ -73,10 +79,35 @@ async def upload_file(request: Request, file : UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/conversations", response_model=list[ConversationSummary])
+@limiter.limit("30/minute")
+def get_conversations(
+    request: Request,
+    token_payload: dict = Depends(verify_keycloak_token),
+):
+    user_id = token_payload.get("sub")
+    if not isinstance(user_id, str) or not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
+    return list_conversations(user_id)
+
+
+@router.get("/conversations/{thread_id}", response_model=ConversationDetail)
+@limiter.limit("30/minute")
+def get_conversation_history(
+    thread_id: str,
+    request: Request,
+    token_payload: dict = Depends(verify_keycloak_token),
+):
+    user_id = token_payload.get("sub")
+    if not isinstance(user_id, str) or not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
+    return get_conversation(thread_id, user_id)
+
+
 
 @router.post("/chat")
 @limiter.limit("5/minute")
-@traceable(name="banking_chat")
+@traceable(name="document_chat")
 async def chat(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -89,6 +120,12 @@ async def chat(
         # ==========================================
 
         username = token_payload.get("preferred_username")
+        user_id = token_payload.get("sub")
+        if not isinstance(user_id, str) or not user_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Authenticated user ID is missing.",
+            )
 
         # ==========================================
         # STEP 2: INPUT GUARDRAILS
@@ -100,11 +137,18 @@ async def chat(
             chat_request.query
         )
 
+        await run_in_threadpool(
+            register_conversation,
+            chat_request.thread_id,
+            user_id,
+            validated_query,
+        )
+
         # ==========================================
-        # STEP 3: INITIALIZE BANKING AGENT
+        # STEP 3: INITIALIZE RAG AGENT
         # ==========================================
 
-        agent = await get_banking_agent()
+        agent = await get_rag_agent()
 
         inputs = {
             "messages": [("user", validated_query)]
@@ -136,7 +180,7 @@ async def chat(
 
         # Validate the LLM-generated response.
         # This checks empty responses, PII,
-        # sensitive banking data and unsafe claims.
+        # sensitive information and unsupported claims.
         final_answer = validate_llm_output(
             final_answer
         )
@@ -184,6 +228,9 @@ async def chat(
             "authenticated_user": username
         }
 
+    except HTTPException:
+        raise
+
     # Input validation failures
     except ValueError as e:
 
@@ -200,7 +247,7 @@ async def chat(
     # Unexpected application or agent errors
     except Exception:
 
-        logger.exception("BankingRAG chat endpoint failed")
+        logger.exception("RAG chat endpoint failed")
 
         raise HTTPException(
             status_code=500,

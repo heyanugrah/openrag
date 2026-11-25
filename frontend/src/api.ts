@@ -12,6 +12,22 @@ export interface UploadResponse {
   chunks_stored: number
 }
 
+export interface ConversationSummary {
+  thread_id: string
+  title: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ConversationMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface ConversationHistory extends ConversationSummary {
+  messages: ConversationMessage[]
+}
+
 async function getErrorMessage(response: Response): Promise<string> {
   let detail = `Request failed (${response.status}).`
   try {
@@ -60,6 +76,28 @@ export async function sendChatMessage(
 
   if (!response.ok) throw new Error(await getErrorMessage(response))
   return (await response.json()) as ChatResponse
+}
+
+export async function listConversations(accessToken: string): Promise<ConversationSummary[]> {
+  const response = await fetch(`${apiBaseUrl}/RAG/conversations`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+  return (await response.json()) as ConversationSummary[]
+}
+
+export async function getConversationHistory(
+  threadId: string,
+  accessToken: string,
+): Promise<ConversationHistory> {
+  const response = await fetch(
+    `${apiBaseUrl}/RAG/conversations/${encodeURIComponent(threadId)}`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  )
+
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+  return (await response.json()) as ConversationHistory
 }
 
 export async function uploadDocument(file: File): Promise<UploadResponse> {

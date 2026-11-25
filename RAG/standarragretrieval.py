@@ -14,7 +14,7 @@ def get_standard_rag_chain(llm, retriever):
     # 1. Create a strict instruction template
     prompt = PromptTemplate.from_template("""
     
-    You are a banking assistant. Use ONLY the following context to answer the question.
+    You are a document assistant. Use ONLY the following context to answer the question.
     If the answer is not in the context, say "I don't know."
 
     Context:
@@ -47,8 +47,8 @@ def connect():
     # 3. Connect to existing Qdrant database
     vector_store = QdrantVectorStore.from_existing_collection(
         embedding=embeddings,
-        collection_name="banking_documents",
-        url="http://localhost:6333"
+        collection_name=os.getenv("COLLECTION_NAME", "knowledge_base"),
+        url=os.getenv("QDRANT_URL", "http://localhost:6333")
     )
 
     # 4. Create retriever
@@ -61,7 +61,7 @@ def connect():
     rag_chain = get_standard_rag_chain(llm, retriever)
 
     # 6. Ask a question
-    question = "What is the minimum balance for a savings account?"
+    question = "What are the key points in the uploaded documents?"
 
     response = rag_chain.invoke({
         "input": question

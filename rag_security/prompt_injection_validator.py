@@ -12,7 +12,7 @@ from guardrails.validator_base import (
 
 
 @register_validator(
-    name="banking/prompt_injection",
+    name="rag/prompt_injection",
     data_type="string"
 )
 class PromptInjectionValidator(Validator):
