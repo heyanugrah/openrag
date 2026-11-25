@@ -26,6 +26,11 @@ export function getAuthenticatedUsername(): string | null {
   )
 }
 
+export function hasRealmRole(role: string): boolean {
+  const roles = keycloak.tokenParsed?.realm_access?.roles
+  return Array.isArray(roles) && roles.includes(role)
+}
+
 export async function login(): Promise<void> {
   await keycloak.login({ redirectUri: getApplicationRedirectUri() })
 }

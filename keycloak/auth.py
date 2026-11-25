@@ -35,3 +35,16 @@ def verify_keycloak_token(credentials: HTTPAuthorizationCredentials = Depends(se
             detail=f"Could not validate credentials: {str(e)}",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+def require_openrag_admin(
+    token_payload: dict = Depends(verify_keycloak_token),
+) -> dict:
+    realm_access = token_payload.get("realm_access")
+    roles = realm_access.get("roles", []) if isinstance(realm_access, dict) else []
+    if "openrag-admin" not in roles:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The openrag-admin role is required.",
+        )
+    return token_payload

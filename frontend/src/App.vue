@@ -20,6 +20,7 @@ import {
   Plus,
   ShieldCheck,
   Sparkles,
+  Users,
   Upload,
   X,
 } from '@lucide/vue'
@@ -33,12 +34,14 @@ import {
 import {
   getAccessToken,
   getAuthenticatedUsername,
+  hasRealmRole,
   initializeAuth,
   login,
   logout,
 } from './auth'
+import UserManagement from './components/UserManagement.vue'
 
-type ViewName = 'chat' | 'knowledge'
+type ViewName = 'chat' | 'knowledge' | 'users'
 type Message = {
   id: string
   role: 'user' | 'assistant'
@@ -57,6 +60,7 @@ type DocumentItem = {
 }
 
 const activeView = ref<ViewName>('chat')
+const isAdmin = ref(false)
 const messages = ref<Message[]>([])
 const conversations = ref<ConversationSummary[]>([])
 const documents = ref<DocumentItem[]>([])
@@ -76,6 +80,11 @@ const isDragging = ref(false)
 const mobileMenuOpen = ref(false)
 
 const isAuthenticated = computed(() => Boolean(username.value))
+const activeViewLabel = computed(() => ({
+  chat: 'Assistant',
+  knowledge: 'Knowledge base',
+  users: 'User management',
+})[activeView.value])
 const readyDocuments = computed(
   () => documents.value.filter((document) => document.status === 'ready').length,
 )
@@ -102,6 +111,7 @@ onMounted(async () => {
   try {
     await initializeAuth()
     username.value = getAuthenticatedUsername()
+    isAdmin.value = hasRealmRole('openrag-admin')
     authState.value = 'ready'
     if (isAuthenticated.value) await refreshConversationList()
   } catch {
@@ -313,6 +323,16 @@ async function signOut() {
           <span>Knowledge base</span>
           <span v-if="readyDocuments" class="nav-count">{{ readyDocuments }}</span>
         </button>
+        <button
+          v-if="isAdmin"
+          class="nav-link"
+          :class="{ 'nav-link-active': activeView === 'users' }"
+          @click="activeView = 'users'; mobileMenuOpen = false"
+        >
+          <Users :size="18" :stroke-width="1.8" />
+          <span>User management</span>
+          <span v-if="activeView === 'users'" class="active-dot"></span>
+        </button>
       </nav>
 
       <div class="sidebar-divider"></div>
@@ -410,7 +430,7 @@ async function signOut() {
           </button>
           <div class="breadcrumb">
             <span>Workspace</span><ArrowRight :size="13" />
-            <strong>{{ activeView === 'chat' ? 'Assistant' : 'Knowledge base' }}</strong>
+            <strong>{{ activeViewLabel }}</strong>
           </div>
         </div>
         <div class="topbar-right">
@@ -613,7 +633,7 @@ async function signOut() {
         </aside>
       </section>
 
-      <section v-else class="knowledge-page">
+      <section v-else-if="activeView === 'knowledge'" class="knowledge-page">
         <div class="knowledge-content">
           <div class="knowledge-title-row">
             <div>
@@ -675,6 +695,7 @@ async function signOut() {
           </div>
         </div>
       </section>
+      <UserManagement v-else-if="activeView === 'users' && isAdmin" />
     </main>
   </div>
 </template>

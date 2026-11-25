@@ -20,7 +20,9 @@ authentication, an MCP tool server, and quality/operations instrumentation.
 - [Technology and package guide](#technology-and-package-guide)
 - [Prerequisites](#prerequisites)
 - [Configuration](#configuration)
+- [Run with Docker Compose](#run-with-docker-compose)
 - [Run the application](#run-the-application)
+- [Contributing](#contributing)
 - [Prometheus and Grafana](#prometheus-and-grafana)
 - [LangSmith tracing](#langsmith-tracing)
 - [API endpoints](#api-endpoints)
@@ -145,12 +147,19 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | `MCP/mcp_client.py` | Discovers MCP tools and exposes them as LangChain tools. |
 | `MCP/mcp_server.py` | Local stdio MCP server; currently includes an employee lookup tool backed by MySQL. |
 | `database.py` | SQLAlchemy/MySQL engine and session factory used by the MCP server. |
-| `keycloak/auth.py` | Validates bearer tokens using Keycloak's public signing keys. |
+| `keycloak/auth.py` | Validates bearer tokens and checks the `openrag-admin` realm role. |
+| `keycloak/user_admin.py` | Role-protected user-management API backed by a server-side Keycloak service account. |
 | `rag_security/` | Query validation, prompt-injection checks, and response sanitization. |
 | `RAGEvaluation/` | Background retrieval and answer-quality evaluation; results are stored in MongoDB. |
 | `deepEval/evaluate_rag.py` | Separate evaluation example/scaffold; it is not called by the API route. |
 | `frontend/` | Vue 3 chat and document-library UI, Keycloak integration, and API client. |
 | `monitoring/` | Prometheus scrape configuration and provisioned Grafana dashboard. |
+| `compose.yaml` | Local app and dependency services with persistent data volumes. |
+| `Dockerfile` | Non-root FastAPI container image. |
+| `frontend/Dockerfile` | Multi-stage Vue build and Nginx static web server. |
+| `keycloak/realm-import/` | Starter Keycloak realm and browser client for local Compose runs. |
+| `mysql/init/` | Empty employee lookup table schema for the local MySQL service. |
+| `tests/` | Focused Python unit tests. |
 | `assets/openrag-icon.svg` | OpenRAG project icon used in this README. |
 
 ## Technology and package guide
@@ -204,14 +213,14 @@ to reflect the current manifest.
 ## Prerequisites
 
 - Python and Node.js/npm installed.
-- Docker Desktop (or Docker Engine with Compose) for the monitoring stack.
+- Docker Desktop (or Docker Engine with Compose) for the container stack.
 - Reachable Qdrant, MongoDB, Keycloak, and Portkey/model-provider services.
 - Ollama with `nomic-embed-text` available for document embeddings. The
   evaluation code also defaults to `qwen2.5:7b`.
 - MySQL with the expected `employees` table if using the MCP employee lookup.
 
-The monitoring Compose file starts **only Prometheus and Grafana**. It does not
-start the application, Keycloak, Qdrant, MongoDB, MySQL, Ollama, or Portkey.
+The main Compose file runs the app, Qdrant, MongoDB, MySQL, and Keycloak.
+Ollama and the configured Portkey/model provider remain external services.
 
 ## Configuration
 
@@ -233,6 +242,9 @@ The example contains placeholders, not working credentials. In particular:
 - Set `MONGODB_URL` for conversation checkpoints and evaluation records.
 - Configure `KEYCLOAK_URL`, `KEYCLOAK_REALM`, and `KEYCLOAK_CLIENT_ID`. The realm
   must match the one used by the frontend.
+- To enable user administration, configure `KEYCLOAK_ADMIN_CLIENT_ID` and
+  `KEYCLOAK_ADMIN_CLIENT_SECRET` for a confidential Keycloak service-account
+  client. Keep the secret only in the backend `.env`.
 - Set `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, and `DB_NAME` for the MCP
   employee lookup. The server requires these settings when it starts.
 - Set `LANGSMITH_API_KEY` to enable export of traces to your LangSmith account.
@@ -259,6 +271,69 @@ restart Keycloak. In the Admin Console, select the realm, open **Realm
 Settings → Themes**, choose **openrag** as the **Login theme**, and save. The
 theme extends Keycloak's built-in login theme and preserves its authentication
 flows and translations.
+
+### Admin user management
+
+The admin page manages users only in the configured Keycloak realm. To enable it:
+
+1. In the `openrag` realm, create a confidential client such as `openrag-admin-api`
+   with **Service accounts roles** enabled.
+2. Assign its service account the `view-users`, `query-users`, and `manage-users`
+   roles from the `realm-management` client.
+3. Put that client ID and its secret in the backend `.env` as
+   `KEYCLOAK_ADMIN_CLIENT_ID` and `KEYCLOAK_ADMIN_CLIENT_SECRET`.
+4. Create the `openrag-admin` realm role and assign it to the trusted
+   `openrag` realm user who should administer OpenRAG. The app shows the Users
+   page only to users with this role; the API independently checks the role.
+
+Admins can create users with a temporary password, update email/name and
+enabled status, reset passwords, disable/enable accounts, or permanently delete
+them after confirmation. The UI never exposes stored passwords. An admin cannot
+disable or delete their own account, or disable/delete the last enabled
+OpenRAG administrator.
+
+## Run with Docker Compose
+
+Docker Compose builds and runs the API and frontend along with Qdrant, MongoDB,
+MySQL, and Keycloak. From the repository root:
+
+```powershell
+Copy-Item .env.example .env -NoClobber
+# Edit .env and replace the example passwords and provider credentials.
+docker compose up --build -d
+docker compose ps
+```
+
+Open the frontend at `http://localhost:8081`; the API is at
+`http://localhost:8000` and its interactive docs are at
+`http://localhost:8000/docs`. Keycloak is at `http://localhost:8080`. On a
+first start, Compose imports the `openrag` realm and its public
+`openrag-frontend` client. Sign in to the Keycloak Admin Console with
+`KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` from `.env`, switch to
+the `openrag` realm, and create a user before signing in to OpenRAG.
+
+For document uploads, run Ollama on the host and pull the embedding model with
+`ollama pull nomic-embed-text`. Leave `OLLAMA_URL` pointing to
+`http://host.docker.internal:11434` (or set it to the address of your Ollama
+service). Chat also requires a working Portkey/model-provider configuration in
+`.env`; the example API key is a placeholder and will not authorize requests.
+The MySQL employee table is created empty on the first database initialization.
+To use the employee lookup tool, populate it with your own permitted test data.
+
+Compose binds published ports to localhost for local development. Named volumes
+preserve uploads and database/vector-store data. Stop services with
+`docker compose down`; remove the volumes as well only when intentionally
+discarding that data:
+
+```powershell
+docker compose down
+# Destructive: also removes the persistent application data.
+docker compose down -v
+```
+
+This is a local development stack, not a production deployment. Do not expose
+it publicly; change all default passwords, configure TLS and managed secrets,
+and review the security limitations before deployment.
 
 ## Run the application
 
@@ -291,6 +366,12 @@ npm run dev
 Open the Vite URL (normally `http://localhost:5173`). Keep the API, frontend,
 Keycloak, Qdrant, MongoDB, and configured model provider running in their
 respective terminals/services.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, checks, and pull
+request guidance. Report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md), not in public issues.
 
 ## Prometheus and Grafana
 
@@ -349,6 +430,11 @@ behavior.
 | `POST` | `/RAG/chat` | Answers questions using the uploaded-document knowledge base. | Keycloak bearer token required. |
 | `GET` | `/RAG/conversations` | Lists the authenticated user's saved conversations. | Keycloak bearer token required. |
 | `GET` | `/RAG/conversations/{thread_id}` | Loads messages from one of the authenticated user's saved conversations. | Keycloak bearer token required; other users' conversations return 404. |
+| `GET` | `/admin/users` | Search/list users in the configured realm. | `openrag-admin` role and configured service-account client required. |
+| `POST` | `/admin/users` | Create a user with a temporary password. | `openrag-admin` role and configured service-account client required. |
+| `PATCH` | `/admin/users/{user_id}` | Update email/name or enabled status. | `openrag-admin` role and configured service-account client required. |
+| `PUT` | `/admin/users/{user_id}/password` | Reset a user's password. | `openrag-admin` role and configured service-account client required. |
+| `DELETE` | `/admin/users/{user_id}` | Permanently delete a user after UI confirmation. | `openrag-admin` role and configured service-account client required. |
 | `GET` | `/metrics` | Prometheus metrics emitted by FastAPI instrumentation. | None; keep the API private or restrict access at the network layer. |
 
 Uploads are rate-limited to 15 requests per minute per IP, chat to 5, and
@@ -381,9 +467,9 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
   a lasting knowledge base.
 - **Keep secrets out of Git.** Use `.env.example` for placeholders and keep real
   credentials in an ignored `.env`. If a real `.env` has already been committed,
-  ignoring it does not untrack it or remove it from Git history. This repository
-  currently tracks `.env`; after reviewing the change, remove it from tracking
-  with `git rm --cached .env` and rotate any credentials that were exposed.
+  ignoring it does not remove it from Git history. Rotate any credentials that
+  have ever been committed before making this repository public; removing the
+  file from the latest version does not erase historical copies.
 - **PII checks are pattern-based.** The output validator masks a small set of
   common identifiers. It is not a comprehensive privacy or safety system.
 - **Restrict observability endpoints.** The monitoring setup is for local
@@ -392,9 +478,9 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
 - **Use data controls for external services.** Model providers, Portkey, and
   LangSmith may process data according to their configuration and policies.
   Never use real customer data until those controls have been reviewed.
-- **No production deployment configuration is included.** TLS, managed
-  credentials, backups, tenant isolation, migrations, and production-grade
-  authorization still need to be designed.
+- **Compose is a local development stack, not production deployment
+  configuration.** TLS, managed credentials, backups, tenant isolation,
+  migrations, and production-grade authorization still need to be designed.
 
 ## Troubleshooting
 
@@ -411,5 +497,4 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
 
 ## License
 
-No license file is currently included. Add a license before redistributing this
-project.
+This project is licensed under the [MIT License](LICENSE).

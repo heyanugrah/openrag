@@ -28,6 +28,30 @@ export interface ConversationHistory extends ConversationSummary {
   messages: ConversationMessage[]
 }
 
+export interface ManagedUser {
+  id: string
+  username: string
+  email: string | null
+  first_name: string | null
+  last_name: string | null
+  enabled: boolean
+}
+
+export interface CreateUserPayload {
+  username: string
+  email: string
+  first_name: string
+  last_name: string
+  temporary_password: string
+}
+
+export interface UpdateUserPayload {
+  email?: string
+  first_name?: string
+  last_name?: string
+  enabled?: boolean
+}
+
 async function getErrorMessage(response: Response): Promise<string> {
   let detail = `Request failed (${response.status}).`
   try {
@@ -98,6 +122,81 @@ export async function getConversationHistory(
 
   if (!response.ok) throw new Error(await getErrorMessage(response))
   return (await response.json()) as ConversationHistory
+}
+
+export async function listManagedUsers(
+  accessToken: string,
+  search = '',
+): Promise<ManagedUser[]> {
+  const query = new URLSearchParams({ first: '0', limit: '100' })
+  if (search.trim()) query.set('search', search.trim())
+
+  const response = await fetch(`${apiBaseUrl}/admin/users?${query}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+  return (await response.json()) as ManagedUser[]
+}
+
+export async function createManagedUser(
+  payload: CreateUserPayload,
+  accessToken: string,
+): Promise<ManagedUser> {
+  const response = await fetch(`${apiBaseUrl}/admin/users`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+  return (await response.json()) as ManagedUser
+}
+
+export async function updateManagedUser(
+  userId: string,
+  payload: UpdateUserPayload,
+  accessToken: string,
+): Promise<ManagedUser> {
+  const response = await fetch(`${apiBaseUrl}/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+  return (await response.json()) as ManagedUser
+}
+
+export async function resetManagedUserPassword(
+  userId: string,
+  password: string,
+  temporary: boolean,
+  accessToken: string,
+): Promise<void> {
+  const response = await fetch(
+    `${apiBaseUrl}/admin/users/${encodeURIComponent(userId)}/password`,
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ password, temporary }),
+    },
+  )
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+}
+
+export async function deleteManagedUser(userId: string, accessToken: string): Promise<void> {
+  const response = await fetch(`${apiBaseUrl}/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) throw new Error(await getErrorMessage(response))
 }
 
 export async function uploadDocument(file: File): Promise<UploadResponse> {

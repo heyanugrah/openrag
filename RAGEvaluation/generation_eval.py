@@ -20,7 +20,7 @@ local_judge = OllamaModel(
     temperature=0.0
 )
 
-async def evaluate_generation_async(
+async def evaluate_generation_async  (
     thread_id: str,
     query: str,
     actual_output: str,
