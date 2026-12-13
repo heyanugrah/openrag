@@ -6,6 +6,8 @@ from langchain_openai import ChatOpenAI
 from portkey_ai import createHeaders
 from RAG.tools import get_all_tools
 from mongoDb.mongo_connect import mongo_memory_saver
+from rag_security.pii_middleware import create_pii_middleware
+from rag_security.pii_vault import PIITokenVault
 
 load_dotenv()
 
@@ -24,7 +26,7 @@ portkey_headers = createHeaders(
 )
 
 
-async def get_rag_agent():
+async def get_rag_agent(vault: PIITokenVault):
 
     print("Port key Based Logic")
     
@@ -43,6 +45,7 @@ async def get_rag_agent():
     agent = create_agent(
         model=llm,
         tools=tools,
-        checkpointer=mongo_memory_saver # for saving chat history saving
+        middleware=create_pii_middleware(vault),
+        checkpointer=mongo_memory_saver,
     )
     return agent

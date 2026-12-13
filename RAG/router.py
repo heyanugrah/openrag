@@ -1,7 +1,7 @@
 from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter, Request,Depends
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
-from RAG.load_document import load_files
+from RAG.load_document import DocumentExtractionError, load_files
 from qdrantDb.qdrant_store import add_to_qdrant
 from RAG.chunker import chunk_documents
 from RAG.conversation_store import (
@@ -21,6 +21,7 @@ from RAGEvaluation.generation_eval import evaluate_generation_async
 from keycloak.auth import verify_keycloak_token
 from rag_security.input_guardrails import validate_user_query
 from rag_security.output_guardrails import validate_llm_output
+from rag_security.pii_vault import PIITokenVault, PIIVaultError, has_pii_access
 import logging
 from langsmith import traceable
 
@@ -72,6 +73,10 @@ async def upload_file(request: Request, file : UploadFile = File(...)):
             "pages_loaded":len(docs),
             "chunks_stored":len(chunks),
         }
+    except DocumentExtractionError as e:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
 
         if os.path.exists(file_path):
@@ -136,22 +141,24 @@ async def chat(
         validated_query = validate_user_query(
             chat_request.query
         )
+        vault = PIITokenVault(user_id, chat_request.thread_id)
+        masked_query = await vault.mask_text(validated_query)
 
         await run_in_threadpool(
             register_conversation,
             chat_request.thread_id,
             user_id,
-            validated_query,
+            masked_query,
         )
 
         # ==========================================
         # STEP 3: INITIALIZE RAG AGENT
         # ==========================================
 
-        agent = await get_rag_agent()
+        agent = await get_rag_agent(vault)
 
         inputs = {
-            "messages": [("user", validated_query)]
+            "messages": [("user", masked_query)]
         }
 
         config = {
@@ -172,7 +179,7 @@ async def chat(
         messages = result["messages"]
 
         # Extract the generated answer.
-        final_answer = messages[-1].content
+        final_answer = await vault.mask_text(messages[-1].content)
 
         # ==========================================
         # STEP 5: OUTPUT GUARDRAILS
@@ -202,7 +209,7 @@ async def chat(
         background_tasks.add_task(
             evaluate_retrieval_async,
             chat_request.thread_id,
-            validated_query,
+            masked_query,
             final_answer,
             retrieval_context
         )
@@ -214,7 +221,7 @@ async def chat(
         background_tasks.add_task(
             evaluate_generation_async,
             chat_request.thread_id,
-            validated_query,
+            masked_query,
             final_answer,
             retrieval_context
         )
@@ -222,6 +229,8 @@ async def chat(
         # ==========================================
         # STEP 9: RETURN VALIDATED RESPONSE
         # ==========================================
+        if has_pii_access(token_payload):
+            final_answer = await vault.restore_text(final_answer)
 
         return {
             "message": final_answer,
@@ -242,6 +251,13 @@ async def chat(
         raise HTTPException(
             status_code=400,
             detail=str(e)
+        )
+
+    except PIIVaultError:
+        logger.exception("PII token vault is unavailable; refusing to send unmasked text.")
+        raise HTTPException(
+            status_code=503,
+            detail="Sensitive text could not be protected. Please retry later.",
         )
 
     # Unexpected application or agent errors

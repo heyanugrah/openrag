@@ -10,6 +10,7 @@ from deepeval.metrics import (
     ContextualPrecisionMetric,
     ContextualRecallMetric,
 )
+from rag_security.provider_policy import get_local_ollama_url
 
 from database import SessionLocal
 
@@ -19,7 +20,7 @@ load_dotenv()
 # 1. Initialize your local Ollama model as the LLM-as-a-Judge
 local_judge = OllamaModel(
     model=os.getenv("LLM_MODEL", "qwen2.5:7b"),
-    base_url=os.getenv("OLLAMA_URL", "http://localhost:11434"),
+    base_url=get_local_ollama_url(),
     temperature=0.0
 )
 

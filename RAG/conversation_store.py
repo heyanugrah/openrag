@@ -8,6 +8,7 @@ from pymongo.errors import DuplicateKeyError
 from mongoDb.mongo_connect import mongo_client, mongo_memory_saver
 from RAG.models import ConversationDetail, ConversationMessage, ConversationSummary
 from rag_security.output_guardrails import validate_llm_output
+from rag_security.pii_vault import redact_pii_for_history
 
 conversation_collection = mongo_client["openrag"]["conversations"]
 
@@ -57,7 +58,7 @@ def list_conversations(user_id: str) -> list[ConversationSummary]:
     return [
         ConversationSummary(
             thread_id=record["_id"],
-            title=record["title"],
+            title=redact_pii_for_history(record["title"]),
             created_at=record["created_at"],
             updated_at=record["updated_at"],
         )
@@ -110,13 +111,14 @@ def get_conversation(thread_id: str, user_id: str) -> ConversationDetail:
         content = _message_text(message.content)
         if not content.strip():
             continue
+        content = redact_pii_for_history(content)
         if role == "assistant":
             content = validate_llm_output(content)
         messages.append(ConversationMessage(role=role, content=content))
 
     return ConversationDetail(
         thread_id=record["_id"],
-        title=record["title"],
+        title=redact_pii_for_history(record["title"]),
         created_at=record["created_at"],
         updated_at=record["updated_at"],
         messages=messages,

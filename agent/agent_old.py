@@ -12,6 +12,7 @@ from langchain_community.cache import RedisCache
 import redis
 import os
 from portkey_ai import createHeaders
+from rag_security.provider_policy import get_local_ollama_url
 
 load_dotenv()
 
@@ -25,7 +26,7 @@ async def get_rag_agent():
     #1. Initialize the generative LLM
     llm = ChatOllama(
         model=os.getenv("LLM_MODEL"),
-        base_url=os.getenv("OLLAMA_URL"),
+        base_url=get_local_ollama_url(),
         temperature=0
     )
 

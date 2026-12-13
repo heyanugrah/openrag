@@ -15,6 +15,11 @@ services:
       PORTKEY_GATEWAY_URL: ${PORTKEY_GATEWAY_URL:-https://api.portkey.ai/v1}
       PROVIDER_API_KEY: ${PROVIDER_API_KEY:-replace-with-your-provider-or-gateway-key}
       MONGODB_URL: mongodb://mongodb:27017/openrag
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      PII_ACCESS_ROLE: ${PII_ACCESS_ROLE:-openrag-pii-access}
+      PII_VAULT_TTL_SECONDS: ${PII_VAULT_TTL_SECONDS:-300}
+      PII_VAULT_ENCRYPTION_KEY: ${PII_VAULT_ENCRYPTION_KEY:-}
+      TESSERACT_LANG: ${TESSERACT_LANG:-eng}
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-openrag}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-fastapi-app}
@@ -39,6 +44,8 @@ services:
       qdrant:
         condition: service_started
       mongodb:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       mysql:
         condition: service_healthy
@@ -80,6 +87,18 @@ services:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
       retries: 5
     restart: unless-stopped
 

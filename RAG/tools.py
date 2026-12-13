@@ -7,6 +7,7 @@ from langchain_core.tools import create_retriever_tool
 import os
 from langchain_community.document_compressors import FlashrankRerank
 from MCP.mcp_client import load_mcp_tools
+from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
 
 load_dotenv()
 
@@ -16,10 +17,10 @@ def _get_retriever_tool():
     """Internal function to build the Qdrant retriever tool."""
     embeddings = OllamaEmbeddings(
         model="nomic-embed-text",
-        base_url="http://localhost:11434"
+        base_url=get_local_ollama_url()
     )
 
-    client = QdrantClient(url=os.getenv("QDRANT_URL"))
+    client = QdrantClient(url=get_local_qdrant_url())
     vector_db = QdrantVectorStore(
         client=client,
         collection_name=os.getenv("COLLECTION_NAME", "knowledge_base"),

@@ -133,7 +133,14 @@ class ConversationStoreTests(unittest.TestCase):
             checkpoint={
                 "channel_values": {
                     "messages": [
-                        HumanMessage(content=[{"type": "text", "text": "Question"}]),
+                        HumanMessage(
+                            content=[
+                                {
+                                    "type": "text",
+                                    "text": "Question about John Smith",
+                                }
+                            ]
+                        ),
                         ToolMessage(content="Internal tool result", tool_call_id="call-1"),
                         AIMessage(content="Answer for test@example.com"),
                     ]
@@ -147,8 +154,8 @@ class ConversationStoreTests(unittest.TestCase):
         self.assertEqual(
             [(message.role, message.content) for message in history.messages],
             [
-                ("user", "Question"),
-                ("assistant", "Answer for [REDACTED_EMAIL]"),
+                ("user", "Question about [REDACTED_PERSON]"),
+                ("assistant", "Answer for [REDACTED_EMAIL_ADDRESS]"),
             ],
         )
         self.assertEqual([item.thread_id for item in listed], ["thread-1"])

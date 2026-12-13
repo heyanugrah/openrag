@@ -5,6 +5,7 @@ from pymongo import MongoClient
 from deepeval.models import OllamaModel
 from deepeval.test_case import LLMTestCase
 from deepeval.metrics import ContextualRelevancyMetric
+from rag_security.provider_policy import get_local_ollama_url
 
 
 '''
@@ -22,7 +23,7 @@ retrieval_eval_collection = mongo_client["openrag"]["retrieval_evaluations"]
 # Initialize local Ollama (qwen2.5:7b) as the DeepEval Judge
 local_judge = OllamaModel(
     model=os.getenv("LLM_MODEL", "qwen2.5:7b"),
-    base_url=os.getenv("OLLAMA_URL", "http://localhost:11434"),
+    base_url=get_local_ollama_url(),
     temperature=0.0
 )
 

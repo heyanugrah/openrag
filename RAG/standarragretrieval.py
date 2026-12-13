@@ -1,9 +1,12 @@
+import os
+
 from langchain_core.prompts import PromptTemplate
 from langchain_classic.chains import create_retrieval_chain
 from langchain_classic.chains.combine_documents import create_stuff_documents_chain
 from langchain_qdrant import QdrantVectorStore
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_ollama import ChatOllama
+from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
 
 '''
 This is to showcase standard RAG retrieval not using inside the project
@@ -36,6 +39,7 @@ def connect():
     # 1. Initialize LLM
     llm = ChatOllama(
         model="qwen2.5:7b",
+        base_url=get_local_ollama_url(),
         temperature=0
     )
 
@@ -48,7 +52,7 @@ def connect():
     vector_store = QdrantVectorStore.from_existing_collection(
         embedding=embeddings,
         collection_name=os.getenv("COLLECTION_NAME", "knowledge_base"),
-        url=os.getenv("QDRANT_URL", "http://localhost:6333")
+        url=get_local_qdrant_url()
     )
 
     # 4. Create retriever

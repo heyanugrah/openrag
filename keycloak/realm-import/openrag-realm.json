@@ -8,6 +8,10 @@
       {
         "name": "openrag-admin",
         "description": "May administer OpenRAG users"
+      },
+      {
+        "name": "openrag-pii-access",
+        "description": "May receive PII restored from short-lived chat tokens"
       }
     ]
   },

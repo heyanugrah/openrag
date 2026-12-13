@@ -4,6 +4,7 @@ from langchain_community.vectorstores import Chroma
 # from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_qdrant import QdrantVectorStore
 from langchain_ollama import OllamaEmbeddings
+from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
 
 load_dotenv()
 
@@ -18,7 +19,7 @@ def add_to_qdrant(chunks):
     embeddings = (OllamaEmbeddings
     (
         model="nomic-embed-text",
-        base_url=os.getenv("OLLAMA_URL", "http://localhost:11434")
+        base_url=get_local_ollama_url()
     ))
 
     # Connect to Qdrant and insert the chunks
@@ -26,7 +27,7 @@ def add_to_qdrant(chunks):
     vector_db = QdrantVectorStore.from_documents(
         chunks,
         embeddings,
-        url=os.getenv("QDRANT_URL"),
+        url=get_local_qdrant_url(),
         collection_name = os.getenv("COLLECTION_NAME"),
         force_recreate=True,
     )

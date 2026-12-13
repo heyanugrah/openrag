@@ -47,17 +47,19 @@ flowchart LR
 
     API -->|POST /RAG/chat| AUTH[JWT verification]
     AUTH --> IN[Input validation<br/>Guardrails + custom checks]
-    IN --> AGENT[LangChain agent]
+    IN --> PII[PII tokenization<br/>Redis vault, 5-minute TTL]
+    PII <--> VAULT[(Encrypted Redis<br/>short-lived token mappings)]
+    PII --> AGENT[LangChain agent]
     AGENT -->|Chat model requests| PORTKEY[Portkey gateway]
+    PII -->|Only restored for trusted tool calls| RETRIEVE[Qdrant retriever<br/>FlashRank reranking]
     PORTKEY --> MODEL[Configured LLM provider/model]
-    AGENT --> RETRIEVE[Qdrant retriever<br/>FlashRank reranking]
     RETRIEVE --> Q
     AGENT --> MCPCLIENT[MCP client]
     MCPCLIENT --> MCPSERVER[MCP server process]
     MCPSERVER --> MYSQL[(MySQL<br/>employee lookup)]
     AGENT <--> CHECKPOINT[(MongoDB<br/>conversation checkpoints)]
     AGENT --> OUT[Output validation and PII masking]
-    OUT --> API
+    OUT -->|Restore only for openrag-pii-access role| API
     API --> FE
 
     API -. Background evaluation .-> DEEPEVAL[DeepEval judges<br/>local Ollama]
@@ -92,9 +94,10 @@ Keycloak setup.
 ### 2. Document ingestion
 
 1. The frontend uploads a file to `POST /RAG/upload`.
-2. `RAG/load_document.py` selects a LangChain loader by extension.
-3. `RAG/chunker.py` splits loaded documents into 1,000-character chunks with
-   100-character overlap.
+2. `RAG/load_document.py` extracts PDF text and tables with PyMuPDF, using
+   local Tesseract OCR for scanned pages; text and Word files use text loaders.
+3. `RAG/chunker.py` splits extracted content into 1,000-character chunks with
+   100-character overlap. Empty extraction is rejected instead of indexed.
 4. `qdrantDb/qdrant_store.py` embeds chunks with Ollama's
    `nomic-embed-text` model and writes them to the configured Qdrant collection.
 
@@ -103,15 +106,20 @@ The retriever in `RAG/tools.py` uses `COLLECTION_NAME`, which defaults to
 
 ### 3. Chat and retrieval
 
-1. FastAPI authenticates the bearer token and validates the query.
-2. The agent in `agent/agent.py` is created with the configured chat model via
-   `ChatOpenAI` and the Portkey gateway, with Portkey semantic-cache settings.
-3. The agent can search uploaded documents with the Qdrant retriever and call
-   tools discovered from the local MCP server.
-4. MongoDB stores LangGraph checkpoints keyed by the conversation thread ID and
-   an owner-scoped record in `openrag.conversations`.
-5. The response passes through output validation and sensitive-data masking
-   before it is returned to the frontend.
+1. FastAPI authenticates the bearer token, validates the query, and replaces
+   detected names and identifiers with request-scoped tokens before checkpointing.
+2. Model middleware masks every message and tool result before the configured
+   provider sees it. Tool middleware restores tokens only for local tool calls,
+   then masks tool results before they are stored or sent back to the model.
+3. Redis stores token mappings scoped to the authenticated user and thread for
+   five minutes. Only users with the `openrag-pii-access` Keycloak role receive
+   restored PII in the immediate chat response; others receive placeholders.
+4. The agent in `agent/agent.py` uses `ChatOpenAI` and the Portkey gateway.
+   Retrieved documents and MCP results are masked at the model boundary.
+5. MongoDB stores masked LangGraph checkpoints and owner-scoped conversation
+   records in `openrag.conversations`. Conversation history remains tokenized;
+   previous stored messages are redacted on read and are not restored from an
+   expired vault.
 6. Retrieval and generation evaluations are scheduled as FastAPI background
    tasks and save their results in MongoDB.
 7. The authenticated user can list and reopen their conversations through
@@ -134,7 +142,7 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | --- | --- |
 | `main.py` | Creates the FastAPI app, configures CORS, rate limiting, metrics, and routes. |
 | `RAG/router.py` | Upload, chat, and authenticated conversation-history endpoints; orchestrates ingestion, agent execution, validation, and background evaluation. |
-| `RAG/load_document.py` | Loads text, PDF, and Word documents. |
+| `RAG/load_document.py` | Extracts text and tables from PDFs, OCRs scanned pages locally, and loads text/Word documents; fails clearly when extraction is empty. |
 | `RAG/chunker.py` | Splits loaded documents into overlapping text chunks. |
 | `RAG/models.py` | Pydantic request models, including the chat request. |
 | `RAG/conversation_store.py` | Associates MongoDB conversation checkpoints with their authenticated owner and serves conversation history. |
@@ -149,7 +157,7 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | `database.py` | SQLAlchemy/MySQL engine and session factory used by the MCP server. |
 | `keycloak/auth.py` | Validates bearer tokens and checks the `openrag-admin` realm role. |
 | `keycloak/user_admin.py` | Role-protected user-management API backed by a server-side Keycloak service account. |
-| `rag_security/` | Query validation, prompt-injection checks, and response sanitization. |
+| `rag_security/` | Query validation, prompt-injection checks, provider-boundary PII masking, and the short-lived Redis token vault. |
 | `RAGEvaluation/` | Background retrieval and answer-quality evaluation; results are stored in MongoDB. |
 | `deepEval/evaluate_rag.py` | Separate evaluation example/scaffold; it is not called by the API route. |
 | `frontend/` | Vue 3 chat and document-library UI, Keycloak integration, and API client. |
@@ -185,16 +193,18 @@ dependencies and scripts are declared in `frontend/package.json`.
 | `guardrails-ai` | Custom Guardrails validator integration for prompt-injection checks. |
 | `PyJWT[crypto]` | JWT verification and Keycloak signing-key support. |
 | `pydantic`, `httpx`, `anyio`, `python-dotenv` | Request/config validation, HTTP, async support, and `.env` loading. |
-| `pypdf`, `docx2txt` | PDF and Word document parsing used by the LangChain loaders. |
+| `docx2txt` | Word document parsing. |
 | `sentence-transformers`, `langchain-huggingface` | Embedding/demo dependencies; Hugging Face embeddings are used by the standalone RAG example, not the current upload path. |
 | `langchain-classic` | Contextual-compression retriever support and the standalone chain example. |
-| `redis` | Redis cache support in `agent/agent_old.py`; not used by the active agent. |
+| `redis` | Short-lived PII token vault for the active chat path; the old Redis cache in `agent/agent_old.py` is separate. |
+| `presidio-analyzer`, `spacy` | Local named-entity and identifier detection before model calls. |
+| `PyMuPDF`, `pytesseract`, `Pillow` | Local PDF layout/table extraction and scanned-page OCR. |
 | `chromadb` | Alternative vector-store dependency; the active ingestion and retrieval paths use Qdrant. |
 | `langchain-google-genai`, `langchain_gemini` | Alternative provider integrations; not imported by the current active agent. |
 | `instructor` | Listed dependency; not currently imported by the active application path. |
 
-`langchain-huggingface` supports the standalone example; `redis` is used by the
-legacy agent; and `chromadb`, the Google/Gemini provider packages, and
+`langchain-huggingface` supports the standalone example; `chromadb`, the
+Google/Gemini provider packages, and
 `instructor` are not currently used by the active application path. `langchain-classic`
 is used by the active compression retriever as well as the standalone example.
 These dependencies may be candidates for a future cleanup, but are retained here
@@ -234,9 +244,12 @@ Then edit `.env` and set the service URLs and credentials for your environment.
 The example contains placeholders, not working credentials. In particular:
 
 - Set `UPLOAD_DIR` to a writable directory.
-- Point `QDRANT_URL` at Qdrant and set `COLLECTION_NAME` to the collection used
-  for document ingestion and retrieval (defaults to `knowledge_base`).
-- Set `OLLAMA_URL` to the Ollama service used for embeddings/evaluation.
+- Point `QDRANT_URL` at a local Qdrant instance and set `COLLECTION_NAME` to
+  the collection used for document ingestion and retrieval (defaults to
+  `knowledge_base`). Remote Qdrant hosts are rejected because stored chunks
+  contain original document text.
+- Set `OLLAMA_URL` to a trusted local Ollama endpoint. Remote hosts are rejected
+  because original document text is sent there for embeddings.
 - Configure `PORTKEY_GATEWAY_URL`, `LLM_PROVIDER`, `LLM_MODEL`, and
   `PROVIDER_API_KEY` for the active agent's model gateway.
 - Set `MONGODB_URL` for conversation checkpoints and evaluation records.
@@ -312,11 +325,32 @@ first start, Compose imports the `openrag` realm and its public
 `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` from `.env`, switch to
 the `openrag` realm, and create a user before signing in to OpenRAG.
 
-For document uploads, run Ollama on the host and pull the embedding model with
+For document uploads, install Tesseract OCR and the English language data, then
+install the local spaCy model used for person-name recognition:
+
+```powershell
+python -m spacy download en_core_web_sm
+```
+
+Generate a Fernet key and set `PII_VAULT_ENCRYPTION_KEY` in `.env` before
+starting the API. The Redis vault refuses to store detected PII without it:
+
+```powershell
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+The Compose realm import defines `openrag-pii-access`; assign that role only to
+users permitted to receive restored PII. Existing Keycloak realms may need the
+role added manually. When running the API outside Compose, set
+`REDIS_URL=redis://localhost:6379/0`,
+`QDRANT_URL=http://localhost:6333`, and
+`OLLAMA_URL=http://localhost:11434`. Set `TESSERACT_CMD` in `.env` if
+Tesseract is not on `PATH`. For document
+uploads, run Ollama on the host and pull the embedding model with
 `ollama pull nomic-embed-text`. Leave `OLLAMA_URL` pointing to
-`http://host.docker.internal:11434` (or set it to the address of your Ollama
-service). Chat also requires a working Portkey/model-provider configuration in
-`.env`; the example API key is a placeholder and will not authorize requests.
+`http://host.docker.internal:11434` when using Compose. Chat also requires a
+working Portkey/model-provider configuration in `.env`; the example API key is
+a placeholder and will not authorize requests.
 The MySQL employee table is created empty on the first database initialization.
 To use the employee lookup tool, populate it with your own permitted test data.
 
@@ -452,6 +486,14 @@ write scores/reasons to the `openrag` MongoDB database:
 - Retrieval: contextual relevance.
 - Generation: faithfulness and answer relevance.
 
+The chat evaluators receive masked queries, answers, and retrieval context.
+`tests/test_pii_vault.py` covers PII tokenization, reversible request scoping,
+role gating, and preserving non-PII retrieval terms. `tests/test_document_ingestion.py`
+covers clean PDFs, table text preservation, OCR fallback, and empty-scan
+rejection. Use a sanitized, labeled corpus and compare retrieval/generation
+scores for masked versus unmasked baselines before changing recognizer
+thresholds; do not use live customer data for that comparison.
+
 The separate `deepEval/evaluate_rag.py` file is a draft evaluation example and
 is not called by the API. It references application symbols that are not
 defined in that file, so treat it as a scaffold rather than a ready-to-run test.
@@ -470,8 +512,25 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
   ignoring it does not remove it from Git history. Rotate any credentials that
   have ever been committed before making this repository public; removing the
   file from the latest version does not erase historical copies.
-- **PII checks are pattern-based.** The output validator masks a small set of
-  common identifiers. It is not a comprehensive privacy or safety system.
+- **PII recognition needs deployment validation.** The chat boundary uses local
+  Presidio/spaCy recognition plus explicit identifier patterns, with mappings
+  stored in Redis for five minutes. Assign `openrag-pii-access` only to users
+  authorized to receive restored PII. Configure Redis with authentication/TLS
+  in production and keep `REDIS_URL` private. No recognizer catches every
+  sensitive value; validate false-positive/false-negative rates on a
+  representative, sanitized corpus.
+- **OCR requires local dependencies.** The API image installs Tesseract and the
+  English language data. For other languages, install the matching Tesseract
+  data and set `TESSERACT_LANG`; unreadable scans fail with an explicit upload
+  error rather than being indexed as empty documents.
+- **Keep embeddings and source storage trusted.** Document text is embedded
+  from the original content and stored in Qdrant to preserve search quality.
+  The application rejects remote `OLLAMA_URL` and `QDRANT_URL` values;
+  embeddings and vector storage must use trusted local services. Configure
+  encryption, access controls, and retention for MongoDB, uploaded files, and
+  backups.
+  Existing checkpoints created before this change may contain raw data and
+  should be migrated or removed before production use.
 - **Restrict observability endpoints.** The monitoring setup is for local
   development. Add authentication/network restrictions and retention policies
   before exposing Prometheus, Grafana, or metrics endpoints outside localhost.
