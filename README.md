@@ -96,6 +96,8 @@ Keycloak setup.
 1. The frontend uploads a file to `POST /RAG/upload`.
 2. `RAG/load_document.py` extracts PDF text and tables with PyMuPDF, using
    local Tesseract OCR for scanned pages; text and Word files use text loaders.
+   Each PDF page logs its extraction status and character count. If any page is
+   still empty after OCR, the upload is rejected instead of silently skipping it.
 3. `RAG/chunker.py` splits extracted content into 1,000-character chunks with
    100-character overlap. Empty extraction is rejected instead of indexed.
 4. `qdrantDb/qdrant_store.py` embeds chunks with Ollama's
@@ -521,8 +523,8 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
   representative, sanitized corpus.
 - **OCR requires local dependencies.** The API image installs Tesseract and the
   English language data. For other languages, install the matching Tesseract
-  data and set `TESSERACT_LANG`; unreadable scans fail with an explicit upload
-  error rather than being indexed as empty documents.
+  data and set `TESSERACT_LANG`; unreadable pages fail the upload with an
+  explicit error rather than being silently skipped or indexed as empty chunks.
 - **Keep embeddings and source storage trusted.** Document text is embedded
   from the original content and stored in Qdrant to preserve search quality.
   The application rejects remote `OLLAMA_URL` and `QDRANT_URL` values;

@@ -83,6 +83,36 @@ class DocumentIngestionTests(unittest.TestCase):
             with self.assertRaisesRegex(DocumentExtractionError, "no extractable text"):
                 load_files(path)
 
+    def test_logs_each_pdf_page_and_rejects_documents_with_an_empty_page(self):
+        path = os.path.join(self.temp_dir.name, "partial.pdf")
+        document = pymupdf.open()
+        first_page = document.new_page()
+        first_page.insert_text((72, 72), "Readable page")
+        document.new_page()
+        document.save(path)
+        document.close()
+
+        with patch("RAG.load_document._ocr_page", return_value=""):
+            with self.assertLogs("RAG.load_document", level="INFO") as captured:
+                with self.assertRaisesRegex(
+                    DocumentExtractionError,
+                    "PDF page 2 has no extractable text",
+                ):
+                    load_files(path)
+
+        self.assertTrue(
+            any(
+                "status=extracted page=1 char_count=13" in message
+                for message in captured.output
+            )
+        )
+        self.assertTrue(
+            any(
+                "status=empty page=2 char_count=0" in message
+                for message in captured.output
+            )
+        )
+
     def test_tesseract_extracts_a_scanned_page_when_installed(self):
         try:
             pytesseract.get_tesseract_version()

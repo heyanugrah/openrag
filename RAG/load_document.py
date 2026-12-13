@@ -1,4 +1,5 @@
 import io
+import logging
 import os
 
 import pymupdf
@@ -7,6 +8,8 @@ from docx2txt import process
 from langchain_community.document_loaders import TextLoader
 from langchain_core.documents import Document
 from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentExtractionError(ValueError):
@@ -55,22 +58,70 @@ def _load_pdf(filepath: str) -> list[Document]:
     try:
         with pymupdf.open(filepath) as pdf:
             for index in range(pdf.page_count):
-                page = pdf.load_page(index)
                 page_number = index + 1
-                extracted_text = page.get_text("text", sort=True)
+                try:
+                    page = pdf.load_page(index)
+                    extracted_text = page.get_text("text", sort=True)
+                except Exception as exc:
+                    logger.exception(
+                        "PDF page extraction status=failed page=%d char_count=0",
+                        page_number,
+                    )
+                    raise DocumentExtractionError(
+                        f"Could not extract PDF page {page_number}: {exc}"
+                    ) from exc
+
                 text = extracted_text.strip() if isinstance(extracted_text, str) else ""
+                try:
+                    table_content = _table_text(page)
+                except Exception as exc:
+                    logger.exception(
+                        "PDF page extraction status=table_failed page=%d char_count=%d",
+                        page_number,
+                        len(text),
+                    )
+                    raise DocumentExtractionError(
+                        f"Could not extract tables from PDF page {page_number}: {exc}"
+                    ) from exc
+
+                if table_content and table_content not in text:
+                    table_section = f"Extracted table:\n{table_content}"
+                    text = "\n\n".join(part for part in (text, table_section) if part)
+
                 extraction_method = "pdf_text"
                 if len(text) < 4:
-                    text = _ocr_page(page, page_number)
-                    extraction_method = "tesseract_ocr"
+                    try:
+                        ocr_text = _ocr_page(page, page_number).strip()
+                    except DocumentExtractionError:
+                        logger.exception(
+                            "PDF page extraction status=ocr_failed page=%d char_count=%d",
+                            page_number,
+                            len(text),
+                        )
+                        raise
+                    if ocr_text:
+                        text = ocr_text
+                        if table_content and table_content not in text:
+                            text = f"{text}\n\nExtracted table:\n{table_content}"
+                        extraction_method = "tesseract_ocr"
 
                 if not text:
-                    continue
+                    logger.warning(
+                        "PDF page extraction status=empty page=%d char_count=0 method=%s",
+                        page_number,
+                        extraction_method,
+                    )
+                    raise DocumentExtractionError(
+                        f"PDF page {page_number} has no extractable text. "
+                        "Refusing to index a partially extracted document."
+                    )
 
-                table_content = _table_text(page)
-                if table_content and table_content not in text:
-                    text = f"{text}\n\nExtracted table:\n{table_content}"
-
+                logger.info(
+                    "PDF page extraction status=extracted page=%d char_count=%d method=%s",
+                    page_number,
+                    len(text),
+                    extraction_method,
+                )
                 documents.append(
                     Document(
                         page_content=text,
