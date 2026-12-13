@@ -27,6 +27,12 @@ class DocumentIngestionTests(unittest.TestCase):
         document.close()
         return path
 
+    def _insert_blank_scan(self, document):
+        page = document.new_page()
+        image_buffer = io.BytesIO()
+        Image.new("RGB", (100, 100), "white").save(image_buffer, format="PNG")
+        page.insert_image(page.rect, stream=image_buffer.getvalue())
+
     def test_extracts_clean_pdf_text_and_chunks_without_losing_content(self):
         path = self._create_pdf(
             "clean.pdf",
@@ -69,7 +75,12 @@ class DocumentIngestionTests(unittest.TestCase):
         self.assertIn("Platinum | 10000", combined)
 
     def test_uses_local_ocr_for_scanned_pages_and_reports_empty_scans(self):
-        path = self._create_pdf("scan.pdf")
+        path = os.path.join(self.temp_dir.name, "scan.pdf")
+        document = pymupdf.open()
+        self._insert_blank_scan(document)
+        document.save(path)
+        document.close()
+
         with patch(
             "RAG.load_document._ocr_page",
             return_value="Scanned invoice total 123",
@@ -83,12 +94,44 @@ class DocumentIngestionTests(unittest.TestCase):
             with self.assertRaisesRegex(DocumentExtractionError, "no extractable text"):
                 load_files(path)
 
-    def test_logs_each_pdf_page_and_rejects_documents_with_an_empty_page(self):
+    def test_skips_structurally_blank_pages_and_logs_a_warning(self):
         path = os.path.join(self.temp_dir.name, "partial.pdf")
         document = pymupdf.open()
         first_page = document.new_page()
         first_page.insert_text((72, 72), "Readable page")
         document.new_page()
+        document.save(path)
+        document.close()
+
+        with patch("RAG.load_document._ocr_page", return_value=""):
+            with self.assertLogs("RAG.load_document", level="WARNING") as captured:
+                documents = load_files(path)
+
+        self.assertEqual(len(documents), 1)
+        self.assertEqual(documents[0].metadata["page"], 1)
+        self.assertTrue(
+            any(
+                "status=blank_skipped page=2 char_count=0" in message
+                for message in captured.output
+            )
+        )
+
+    def test_rejects_pdf_when_all_pages_are_structurally_blank(self):
+        path = self._create_pdf("blank.pdf")
+
+        with patch("RAG.load_document._ocr_page", return_value=""):
+            with self.assertRaisesRegex(
+                DocumentExtractionError,
+                "PDF contains no extractable text",
+            ):
+                load_files(path)
+
+    def test_rejects_pages_with_content_if_ocr_returns_no_text(self):
+        path = os.path.join(self.temp_dir.name, "partial.pdf")
+        document = pymupdf.open()
+        first_page = document.new_page()
+        first_page.insert_text((72, 72), "Readable page")
+        self._insert_blank_scan(document)
         document.save(path)
         document.close()
 

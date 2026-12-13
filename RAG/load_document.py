@@ -53,6 +53,16 @@ def _table_text(page) -> str:
     return "\n\n".join(rendered_tables)
 
 
+def _is_structurally_blank(page) -> bool:
+    return not (
+        page.get_images(full=True)
+        or page.get_drawings()
+        or list(page.annots() or ())
+        or list(page.widgets() or ())
+        or page.get_links()
+    )
+
+
 def _load_pdf(filepath: str) -> list[Document]:
     documents = []
     try:
@@ -106,6 +116,15 @@ def _load_pdf(filepath: str) -> list[Document]:
                         extraction_method = "tesseract_ocr"
 
                 if not text:
+                    if _is_structurally_blank(page):
+                        logger.warning(
+                            "PDF page extraction status=blank_skipped "
+                            "page=%d char_count=0 method=%s",
+                            page_number,
+                            extraction_method,
+                        )
+                        continue
+
                     logger.warning(
                         "PDF page extraction status=empty page=%d char_count=0 method=%s",
                         page_number,
