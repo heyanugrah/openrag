@@ -96,6 +96,9 @@ Keycloak setup.
 1. The frontend uploads a file to `POST /RAG/upload`.
 2. `RAG/load_document.py` extracts PDF text and tables with PyMuPDF, using
    local Tesseract OCR for scanned pages; text and Word files use text loaders.
+   Each PDF page logs its extraction status and character count. Structurally
+   blank pages are logged and skipped; pages with content but no text after OCR
+   fail the upload. A PDF with no extractable pages is rejected.
 3. `RAG/chunker.py` splits extracted content into 1,000-character chunks with
    100-character overlap. Empty extraction is rejected instead of indexed.
 4. `qdrantDb/qdrant_store.py` embeds chunks with Ollama's
@@ -503,10 +506,11 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
 - **Protect uploads before deployment.** `POST /RAG/upload` currently has no
   Keycloak dependency, even though chat does. Do not expose it publicly without
   adding authorization and appropriate file-size/type controls.
-- **Review collection recreation.** `qdrantDb/qdrant_store.py` currently calls
-  Qdrant with `force_recreate=True`; repeated uploads may recreate the collection
-  and remove previously indexed documents. Confirm this behavior before loading
-  a lasting knowledge base.
+- **Uploads append to one collection.** `qdrantDb/qdrant_store.py` adds chunks
+  to the existing `COLLECTION_NAME` collection and only creates it when it is
+  missing, so a later upload no longer removes previously indexed documents.
+  Re-uploading the same file still stores duplicate chunks, and there is no
+  endpoint for deleting a single document yet.
 - **Keep secrets out of Git.** Use `.env.example` for placeholders and keep real
   credentials in an ignored `.env`. If a real `.env` has already been committed,
   ignoring it does not remove it from Git history. Rotate any credentials that
@@ -521,8 +525,9 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
   representative, sanitized corpus.
 - **OCR requires local dependencies.** The API image installs Tesseract and the
   English language data. For other languages, install the matching Tesseract
-  data and set `TESSERACT_LANG`; unreadable scans fail with an explicit upload
-  error rather than being indexed as empty documents.
+  data and set `TESSERACT_LANG`; pages containing images or other content that
+  remain unreadable after OCR fail the upload with an explicit error. Truly
+  blank pages are warned about and skipped.
 - **Keep embeddings and source storage trusted.** Document text is embedded
   from the original content and stored in Qdrant to preserve search quality.
   The application rejects remote `OLLAMA_URL` and `QDRANT_URL` values;
