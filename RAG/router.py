@@ -4,6 +4,7 @@ from agent.agent import get_rag_agent
 from RAG.load_document import DocumentExtractionError, load_files
 from qdrantDb.qdrant_store import add_to_qdrant
 from RAG.chunker import chunk_documents
+from RAG.upload_paths import UploadFilenameError, safe_upload_path
 from RAG.conversation_store import (
     get_conversation,
     list_conversations,
@@ -44,8 +45,12 @@ limiter = Limiter(key_func=get_remote_address)
 @traceable(name="document_upload")
 async def upload_file(request: Request, file : UploadFile = File(...)):
 
-    # 2. Create the physical file path
-    file_path = os.path.join(UPLOAD_DIR, file.filename)
+    # 2. Create the physical file path. The multipart filename is supplied by
+    # the client, so it is reduced to a name inside UPLOAD_DIR before use.
+    try:
+        file_path = safe_upload_path(UPLOAD_DIR, file.filename)
+    except UploadFilenameError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     try :
         with open(file_path, 'wb') as buffer:
