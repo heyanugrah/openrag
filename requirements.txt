@@ -45,3 +45,5 @@ httpx
 guardrails-ai #rag secuirty
 langsmith
 prometheus-fastapi-instrumentator
+celery[amqp]
+celery-types
