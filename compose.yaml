@@ -1,3 +1,4 @@
+
 services:
   api:
     build:
@@ -6,40 +7,69 @@ services:
     environment:
       UPLOAD_DIR: /app/temp_docs
       BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:8081,http://127.0.0.1:8081,http://localhost:5173,http://127.0.0.1:5173}
+
+      # Qdrant
       QDRANT_URL: http://qdrant:6333
       COLLECTION_NAME: ${COLLECTION_NAME:-knowledge_base}
+
+      # LLM
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       OLLAMA_INTERNAL_URL: ${OLLAMA_INTERNAL_URL:-http://host.docker.internal:11434}
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
       PORTKEY_GATEWAY_URL: ${PORTKEY_GATEWAY_URL:-https://api.portkey.ai/v1}
-      PROVIDER_API_KEY: ${PROVIDER_API_KEY:-replace-with-your-provider-or-gateway-key}
+      PROVIDER_API_KEY: ${PROVIDER_API_KEY:-}
+
+      # MongoDB
       MONGODB_URL: mongodb://mongodb:27017/openrag
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+
+      # Redis
+      REDIS_URL: redis://redis:6379/0
+
+      # RabbitMQ / Celery
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-openrag}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+
+      # PII
       PII_ACCESS_ROLE: ${PII_ACCESS_ROLE:-openrag-pii-access}
       PII_VAULT_TTL_SECONDS: ${PII_VAULT_TTL_SECONDS:-300}
       PII_VAULT_ENCRYPTION_KEY: ${PII_VAULT_ENCRYPTION_KEY:-}
+
+      # OCR
       TESSERACT_LANG: ${TESSERACT_LANG:-eng}
+
+      # Keycloak
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-openrag}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-fastapi-app}
       KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-}
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
+
+      # MySQL
       DB_USER: ${DB_USER:-openrag}
       DB_PASSWORD: ${DB_PASSWORD:-openrag-local-password}
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-openrag}
+
+      # Google Cloud Storage
+      GCS_BUCKET_NAME: ${GCS_BUCKET_NAME}
+      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
+
+      # LangSmith
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
       LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-openrag}
+
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
+
     volumes:
       - uploads:/app/temp_docs
+
     depends_on:
       qdrant:
         condition: service_started
@@ -51,6 +81,74 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+  # Celery background ingestion worker
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    command: celery -A rabbit.celery_app:celery_app worker --loglevel=info
+
+    environment:
+      UPLOAD_DIR: /app/temp_docs
+
+      # RabbitMQ
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-openrag}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+
+      # GCS
+      GCS_BUCKET_NAME: ${GCS_BUCKET_NAME}
+      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
+
+      # Qdrant
+      QDRANT_URL: http://qdrant:6333
+      COLLECTION_NAME: ${COLLECTION_NAME:-knowledge_base}
+
+      # MySQL
+      DB_USER: ${DB_USER:-openrag}
+      DB_PASSWORD: ${DB_PASSWORD:-openrag-local-password}
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-openrag}
+
+      # Redis
+      REDIS_URL: redis://redis:6379/0
+
+      # LLM
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_INTERNAL_URL: ${OLLAMA_INTERNAL_URL:-http://host.docker.internal:11434}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+      PORTKEY_GATEWAY_URL: ${PORTKEY_GATEWAY_URL:-https://api.portkey.ai/v1}
+      PROVIDER_API_KEY: ${PROVIDER_API_KEY:-}
+
+      # LangSmith
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-openrag}
+
+      # OCR
+      TESSERACT_LANG: ${TESSERACT_LANG:-eng}
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    volumes:
+      - uploads:/app/temp_docs
+
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+
     restart: unless-stopped
 
   frontend:
@@ -62,78 +160,123 @@ services:
         VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://localhost:8080}
         VITE_KEYCLOAK_REALM: ${KEYCLOAK_REALM:-openrag}
         VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-openrag-frontend}
+
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-8081}:80"
+
     depends_on:
       api:
         condition: service_healthy
+
+    restart: unless-stopped
+
+  # RabbitMQ message broker
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: openrag-rabbitmq
+
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-openrag}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
     restart: unless-stopped
 
   qdrant:
     image: qdrant/qdrant:v1.13.6
+
     ports:
       - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
+
     volumes:
       - qdrant_data:/qdrant/storage
+
     restart: unless-stopped
 
   mongodb:
     image: mongo:8.0
+
     ports:
       - "127.0.0.1:${MONGODB_PORT:-27017}:27017"
+
     volumes:
       - mongodb_data:/data/db
+
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
       retries: 5
+
     restart: unless-stopped
 
   redis:
     image: redis:7.4-alpine
+
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
       retries: 5
+
     restart: unless-stopped
 
   mysql:
     image: mysql:8.4
+
     environment:
       MYSQL_DATABASE: ${DB_NAME:-openrag}
       MYSQL_USER: ${DB_USER:-openrag}
       MYSQL_PASSWORD: ${DB_PASSWORD:-openrag-local-password}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-openrag-local-root-password}
+
     ports:
       - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+
     volumes:
       - mysql_data:/var/lib/mysql
       - ./mysql/init:/docker-entrypoint-initdb.d:ro
+
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-openrag-local-root-password}"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 30s
+
     restart: unless-stopped
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.1.4
+
     command: ["start-dev", "--import-realm"]
+
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-openrag-local-admin}
+
     ports:
       - "127.0.0.1:${KEYCLOAK_PORT:-8080}:8080"
+
     volumes:
       - keycloak_data:/opt/keycloak/data
       - ./keycloak/realm-import:/opt/keycloak/data/import:ro
       - ./keycloak/themes/openrag:/opt/keycloak/themes/openrag:ro
+
     restart: unless-stopped
 
 volumes:
