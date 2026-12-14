@@ -1,37 +1,60 @@
 import os
+import uuid
 from dotenv import load_dotenv
-from langchain_qdrant import QdrantVectorStore
 from langchain_ollama import OllamaEmbeddings
+from qdrant_client import QdrantClient, models
 from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
 
 load_dotenv()
 
-def add_to_qdrant(chunks):
-
-    # if "GOOGLE_GENAI_API_KEY" in os.environ:
-    #     raise ValueError("GOOGLE_API_KEY is missing from environment variables.")
-
-    # Ensure it is exactly "models/embedding-001"
-    #embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
-
-    embeddings = (OllamaEmbeddings
-    (
+def add_to_qdrant(chunks, document_id=None, gcs_object_name=None):
+    embeddings = OllamaEmbeddings(
         model="nomic-embed-text",
-        base_url=get_local_ollama_url()
-    ))
-
-    vector_db = QdrantVectorStore.from_documents(
-        chunks,
-        embeddings,
-        url=get_local_qdrant_url(),
-        collection_name = os.getenv("COLLECTION_NAME"),
-        force_recreate=False,
+        base_url=get_local_ollama_url(),
     )
-    #
-    # vector_db = Chroma.from_documents(
-    #     documents=chunks,
-    #     embedding=embeddings,
-    #     collection_name=os.getenv("COLLECTION_NAME"),
-    #     persist_directory="./chroma_db"  # This creates a local folder to save the vectors
-    # )
-    return vector_db
+
+    collection_name = os.getenv("COLLECTION_NAME", "knowledge_base")
+    client = QdrantClient(
+        url=get_local_qdrant_url(),
+        check_compatibility=False,
+    )
+
+    collections = client.get_collections().collections
+    if not any(collection.name == collection_name for collection in collections):
+        client.create_collection(
+            collection_name=collection_name,
+            vectors_config=models.VectorParams(
+                size=768,
+                distance=models.Distance.COSINE,
+            ),
+        )
+
+    vectors = embeddings.embed_documents(
+        [chunk.page_content for chunk in chunks]
+    )
+    points = []
+    for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
+        metadata = dict(chunk.metadata)
+        if document_id:
+            metadata["document_id"] = document_id
+        if gcs_object_name:
+            metadata["gcs_object_name"] = gcs_object_name
+
+        point_id = str(uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"{document_id or 'document'}:{index}",
+        ))
+        points.append(models.PointStruct(
+            id=point_id,
+            vector=vector,
+            payload={
+                "page_content": chunk.page_content,
+                "metadata": metadata,
+            },
+        ))
+
+    client.upsert(
+        collection_name=collection_name,
+        points=points,
+    )
+    return len(points)

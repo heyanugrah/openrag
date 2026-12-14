@@ -8,11 +8,13 @@ from rag.load_document import DocumentExtractionError, load_files
 from qdrantDb.qdrant_store import add_to_qdrant
 from rag.chunker import chunk_documents
 from rag.upload_paths import UploadFilenameError, safe_upload_path
-from rag.conversation_store import (get_conversation,list_conversations,register_conversation)
+from rag.conversation_store import (get_conversation,list_conversations,register_conversation,)
 from rag.models import ChatRequest, ConversationDetail, ConversationSummary
 from dotenv import load_dotenv
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+
+from rag.validations import upload_validation
 from rag_evaluation.retrieval_eval import evaluate_retrieval_async
 from langchain_core.messages import ToolMessage
 from rag_evaluation.generation_eval import evaluate_generation_async
@@ -23,17 +25,17 @@ from rag_security.pii_vault import PIITokenVault, PIIVaultError, has_pii_access
 from langsmith import traceable
 
 load_dotenv()
+
 logger = logging.getLogger(__name__)
 UPLOAD_DIR = os.getenv("UPLOAD_DIR")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-
-limiter = Limiter(key_func=get_remote_address)
 
 router = APIRouter(
     prefix="/RAG",
     tags=["RAG"],
 )
+
+limiter = Limiter(key_func=get_remote_address,default_limits=["50/hour"])
 
 @router.post("/upload")
 @limiter.limit("15/minute")  # Limit each IP to 5 requests per minute
@@ -52,19 +54,24 @@ async def upload_file(request: Request, file : UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail='could not save file')
 
-    finally:
-        file.file.close()
-
     try:
+        await file.seek(0)
+        response = await upload_validation(file)
+
         docs = load_files(file_path)
         chunks = chunk_documents(docs)
-        add_to_qdrant(chunks)
+        add_to_qdrant(
+            chunks,
+            document_id=response["document_id"],
+            gcs_object_name=response["gcs_object_name"],
+        )
 
-        return {
-            "message":f"Successfully uploaded {file.filename} to {file_path}",
-            "pages_loaded":len(docs),
-            "chunks_stored":len(chunks),
-        }
+        response.update({
+            "pages_loaded": len(docs),
+            "chunks_stored": len(chunks),
+        })
+        return response
+
     except DocumentExtractionError as e:
         if os.path.exists(file_path):
             os.remove(file_path)
@@ -233,10 +240,12 @@ async def chat(
         raise
 
     except ValueError as e:
+
         logger.warning(
             "Input/output validation failed: %s",
             e
         )
+
         raise HTTPException(
             status_code=400,
             detail=str(e)
@@ -249,6 +258,7 @@ async def chat(
             detail="Sensitive text could not be protected. Please retry later.",
         )
     except Exception:
+
         logger.exception("RAG chat endpoint failed")
         raise HTTPException(
             status_code=500,
