@@ -2,15 +2,12 @@ import io
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
-
 import pymupdf
 import pytesseract
 from PIL import Image, ImageDraw, ImageFont
-
-from RAG.chunker import chunk_documents
-from RAG.load_document import DocumentExtractionError, load_files
-
+from unittest.mock import patch
+from rag.chunker import chunk_documents
+from rag.load_document import DocumentExtractionError, load_files
 
 class DocumentIngestionTests(unittest.TestCase):
     def setUp(self):
@@ -104,7 +101,7 @@ class DocumentIngestionTests(unittest.TestCase):
         document.close()
 
         with patch("RAG.load_document._ocr_page", return_value=""):
-            with self.assertLogs("RAG.load_document", level="WARNING") as captured:
+            with self.assertLogs("rag.load_document", level="WARNING") as captured:
                 documents = load_files(path)
 
         self.assertEqual(len(documents), 1)
@@ -136,7 +133,7 @@ class DocumentIngestionTests(unittest.TestCase):
         document.close()
 
         with patch("RAG.load_document._ocr_page", return_value=""):
-            with self.assertLogs("RAG.load_document", level="INFO") as captured:
+            with self.assertLogs("rag.load_document", level="INFO") as captured:
                 with self.assertRaisesRegex(
                     DocumentExtractionError,
                     "PDF page 2 has no extractable text",

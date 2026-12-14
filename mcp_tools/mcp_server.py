@@ -3,13 +3,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from database import SessionLocal
 
-# Create MCP server
-mcp = MCPServer("RAG MCP Tool Server")
+mcp = MCPServer("rag mcp Tool Server")
 
 def serialize_employee(row):
-    employee = dict(row)
 
-    # Convert Decimal salary into a JSON-friendly string
+    employee = dict(row)
     if employee.get("salary") is not None:
         employee["salary"] = str(employee["salary"])
 
@@ -52,7 +50,6 @@ def get_employee(employee_id: int) -> dict:
             "success": False,
             "message": str(e)
         }
-
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")

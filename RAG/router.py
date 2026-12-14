@@ -1,52 +1,45 @@
+import logging
+import shutil
+import os
 from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter, Request,Depends
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
-from RAG.load_document import DocumentExtractionError, load_files
+from rag.load_document import DocumentExtractionError, load_files
 from qdrantDb.qdrant_store import add_to_qdrant
-from RAG.chunker import chunk_documents
-from RAG.upload_paths import UploadFilenameError, safe_upload_path
-from RAG.conversation_store import (
-    get_conversation,
-    list_conversations,
-    register_conversation,
-)
-from RAG.models import ChatRequest, ConversationDetail, ConversationSummary
+from rag.chunker import chunk_documents
+from rag.upload_paths import UploadFilenameError, safe_upload_path
+from rag.conversation_store import (get_conversation,list_conversations,register_conversation)
+from rag.models import ChatRequest, ConversationDetail, ConversationSummary
 from dotenv import load_dotenv
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-import shutil
-import os
-from RAGEvaluation.retrieval_eval import evaluate_retrieval_async
+from rag_evaluation.retrieval_eval import evaluate_retrieval_async
 from langchain_core.messages import ToolMessage
-from RAGEvaluation.generation_eval import evaluate_generation_async
+from rag_evaluation.generation_eval import evaluate_generation_async
 from keycloak.auth import verify_keycloak_token
 from rag_security.input_guardrails import validate_user_query
 from rag_security.output_guardrails import validate_llm_output
 from rag_security.pii_vault import PIITokenVault, PIIVaultError, has_pii_access
-import logging
 from langsmith import traceable
 
-logger = logging.getLogger(__name__)
 load_dotenv()
-
+logger = logging.getLogger(__name__)
 UPLOAD_DIR = os.getenv("UPLOAD_DIR")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+
+limiter = Limiter(key_func=get_remote_address)
 
 router = APIRouter(
     prefix="/RAG",
     tags=["RAG"],
 )
 
-# Initialize limiter using client IP address as the key
-limiter = Limiter(key_func=get_remote_address)
-
 @router.post("/upload")
 @limiter.limit("15/minute")  # Limit each IP to 5 requests per minute
 @traceable(name="document_upload")
 async def upload_file(request: Request, file : UploadFile = File(...)):
 
-    # 2. Create the physical file path. The multipart filename is supplied by
-    # the client, so it is reduced to a name inside UPLOAD_DIR before use.
     try:
         file_path = safe_upload_path(UPLOAD_DIR, file.filename)
     except UploadFilenameError as e:
@@ -62,15 +55,9 @@ async def upload_file(request: Request, file : UploadFile = File(...)):
     finally:
         file.file.close()
 
-    # 4. Pass the string path to your loader (e.g., "./temp_docs/handbook.pdf")
     try:
-        # 1. Load the document
         docs = load_files(file_path)
-
-        # 2. Split into chunks
         chunks = chunk_documents(docs)
-
-        # 3. Store in Qdrant
         add_to_qdrant(chunks)
 
         return {
@@ -95,6 +82,7 @@ def get_conversations(
     request: Request,
     token_payload: dict = Depends(verify_keycloak_token),
 ):
+
     user_id = token_payload.get("sub")
     if not isinstance(user_id, str) or not user_id:
         raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
@@ -108,12 +96,11 @@ def get_conversation_history(
     request: Request,
     token_payload: dict = Depends(verify_keycloak_token),
 ):
+
     user_id = token_payload.get("sub")
     if not isinstance(user_id, str) or not user_id:
         raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
     return get_conversation(thread_id, user_id)
-
-
 
 @router.post("/chat")
 @limiter.limit("5/minute")
@@ -245,14 +232,11 @@ async def chat(
     except HTTPException:
         raise
 
-    # Input validation failures
     except ValueError as e:
-
         logger.warning(
             "Input/output validation failed: %s",
             e
         )
-
         raise HTTPException(
             status_code=400,
             detail=str(e)
@@ -264,12 +248,8 @@ async def chat(
             status_code=503,
             detail="Sensitive text could not be protected. Please retry later.",
         )
-
-    # Unexpected application or agent errors
     except Exception:
-
         logger.exception("RAG chat endpoint failed")
-
         raise HTTPException(
             status_code=500,
             detail="Internal server error"
