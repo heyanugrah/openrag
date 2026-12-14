@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from pymongo.errors import DuplicateKeyError
-from rag import conversation_store
+from RAG import conversation_store
 
 class MemoryCursor:
     def __init__(self, records):
