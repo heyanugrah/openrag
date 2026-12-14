@@ -1,6 +1,7 @@
 import io
 import logging
 import os
+
 import pymupdf
 import pytesseract
 from docx2txt import process
@@ -9,8 +10,11 @@ from langchain_core.documents import Document
 from PIL import Image
 
 logger = logging.getLogger(__name__)
+
+
 class DocumentExtractionError(ValueError):
     """Raised when a supported file has no reliably extracted text."""
+
 
 def _ocr_page(page, page_number: int) -> str:
     try:
@@ -225,18 +229,46 @@ def _load_pdf(filepath: str) -> list[Document]:
     return documents
 
 
+def _load_text(filepath: str) -> list[Document]:
+    """Load a UTF-8 text file, raising DocumentExtractionError when it cannot be read."""
+    try:
+        return TextLoader(filepath, encoding="utf-8").load()
+    except Exception as exc:
+        if isinstance(exc.__cause__, UnicodeDecodeError):
+            raise DocumentExtractionError(
+                "TXT file is not UTF-8 encoded. Save the file as UTF-8 and upload it again."
+            ) from exc
+        raise DocumentExtractionError(
+            "Could not read the TXT file; check that it is a plain text file."
+        ) from exc
+
+
+def _load_docx(filepath: str) -> list[Document]:
+    """Load a Word document, raising DocumentExtractionError when it cannot be read."""
+    try:
+        text = process(filepath)
+    except Exception as exc:
+        raise DocumentExtractionError(
+            "Could not read the DOCX file. It may be corrupt or password protected; "
+            "re-save it as .docx and upload it again."
+        ) from exc
+    return [Document(page_content=text or "", metadata={"source": filepath})]
+
+
 def load_files(filepath: str) -> list[Document]:
+    """Load a supported file into documents for chunking."""
     ext = os.path.splitext(filepath)[-1].lower()
 
     if ext == ".txt":
-        documents = TextLoader(filepath).load()
+        documents = _load_text(filepath)
     elif ext == ".pdf":
         return _load_pdf(filepath)
-    elif ext in [".doc", ".docx"]:
-        text = process(filepath)
-        documents = [
-            Document(page_content=text, metadata={"source": filepath})
-        ]
+    elif ext == ".doc":
+        raise DocumentExtractionError(
+            "Legacy .doc files are not supported. Save the file as .docx and upload it again."
+        )
+    elif ext == ".docx":
+        documents = _load_docx(filepath)
     else:
         raise ValueError(
             f"Unsupported file type: {ext}. Only TXT, PDF, and DOCX are supported."

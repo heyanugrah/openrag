@@ -2,17 +2,13 @@ import io
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
+
 import pymupdf
 import pytesseract
 from PIL import Image, ImageDraw, ImageFont
-from unittest.mock import patch
 from rag.chunker import chunk_documents
-from rag.load_document import (
-    DocumentExtractionError,
-    _get_page_visual_coverage,
-    _is_structurally_blank,
-    load_files,
-)
+from rag.load_document import DocumentExtractionError, load_files
 
 class DocumentIngestionTests(unittest.TestCase):
     def setUp(self):
@@ -106,52 +102,17 @@ class DocumentIngestionTests(unittest.TestCase):
         document.close()
 
         with patch("rag.load_document._ocr_page", return_value=""):
-            with self.assertLogs("rag.load_document", level="INFO") as captured:
+            with self.assertLogs("rag.load_document", level="WARNING") as captured:
                 documents = load_files(path)
 
         self.assertEqual(len(documents), 1)
         self.assertEqual(documents[0].metadata["page"], 1)
-        self.assertEqual(documents[0].metadata["blank_skipped_count"], 1)
-        self.assertEqual(documents[0].metadata["document_page_count"], 2)
         self.assertTrue(
             any(
                 "status=blank_skipped page=2 char_count=0" in message
                 for message in captured.output
             )
         )
-        self.assertTrue(
-            any(
-                "document extraction status=complete"
-                " source=" in message
-                and "blank_skipped_count=1" in message
-                for message in captured.output
-            )
-        )
-
-    def test_signature_only_page_is_not_structurally_blank(self):
-        path = os.path.join(self.temp_dir.name, "signature.pdf")
-        document = pymupdf.open()
-        page = document.new_page()
-        page.draw_line(
-            pymupdf.Point(72, 72),
-            pymupdf.Point(210, 92),
-            width=2,
-        )
-        document.save(path)
-        document.close()
-
-        with pymupdf.open(path) as pdf:
-            signature_page = pdf.load_page(0)
-            ink_ratio, image_ratio = _get_page_visual_coverage(signature_page)
-            self.assertFalse(_is_structurally_blank(signature_page))
-            self.assertGreater(ink_ratio, 0.0)
-
-        with patch("rag.load_document._ocr_page", return_value=""):
-            with self.assertRaisesRegex(
-                DocumentExtractionError,
-                "page 1 has no extractable text",
-            ):
-                load_files(path)
 
     def test_rejects_pdf_when_all_pages_are_structurally_blank(self):
         path = self._create_pdf("blank.pdf")

@@ -1,7 +1,7 @@
 import os
 import tempfile
 import unittest
-from rag.upload_paths import UploadFilenameError, safe_upload_path
+from RAG.upload_paths import UploadFilenameError, safe_upload_path
 
 class SafeUploadPathTests(unittest.TestCase):
     def setUp(self):
