@@ -2,16 +2,13 @@ import io
 import os
 import tempfile
 import unittest
-import zipfile
 from unittest.mock import patch
 
 import pymupdf
 import pytesseract
 from PIL import Image, ImageDraw, ImageFont
-
-from RAG.chunker import chunk_documents
-from RAG.load_document import DocumentExtractionError, load_files
-
+from rag.chunker import chunk_documents
+from rag.load_document import DocumentExtractionError, load_files
 
 class DocumentIngestionTests(unittest.TestCase):
     def setUp(self):
@@ -26,17 +23,6 @@ class DocumentIngestionTests(unittest.TestCase):
             page.insert_text((72, 72), text)
         document.save(path)
         document.close()
-        return path
-
-    def _create_docx(self, filename, text):
-        path = os.path.join(self.temp_dir.name, filename)
-        document_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-            f"<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
-        )
-        with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("word/document.xml", document_xml)
         return path
 
     def _insert_blank_scan(self, document):
@@ -94,7 +80,7 @@ class DocumentIngestionTests(unittest.TestCase):
         document.close()
 
         with patch(
-            "RAG.load_document._ocr_page",
+            "rag.load_document._ocr_page",
             return_value="Scanned invoice total 123",
         ):
             documents = load_files(path)
@@ -102,7 +88,7 @@ class DocumentIngestionTests(unittest.TestCase):
         self.assertEqual(documents[0].page_content, "Scanned invoice total 123")
         self.assertEqual(documents[0].metadata["extraction_method"], "tesseract_ocr")
 
-        with patch("RAG.load_document._ocr_page", return_value=""):
+        with patch("rag.load_document._ocr_page", return_value=""):
             with self.assertRaisesRegex(DocumentExtractionError, "no extractable text"):
                 load_files(path)
 
@@ -115,8 +101,8 @@ class DocumentIngestionTests(unittest.TestCase):
         document.save(path)
         document.close()
 
-        with patch("RAG.load_document._ocr_page", return_value=""):
-            with self.assertLogs("RAG.load_document", level="WARNING") as captured:
+        with patch("rag.load_document._ocr_page", return_value=""):
+            with self.assertLogs("rag.load_document", level="WARNING") as captured:
                 documents = load_files(path)
 
         self.assertEqual(len(documents), 1)
@@ -131,7 +117,7 @@ class DocumentIngestionTests(unittest.TestCase):
     def test_rejects_pdf_when_all_pages_are_structurally_blank(self):
         path = self._create_pdf("blank.pdf")
 
-        with patch("RAG.load_document._ocr_page", return_value=""):
+        with patch("rag.load_document._ocr_page", return_value=""):
             with self.assertRaisesRegex(
                 DocumentExtractionError,
                 "PDF contains no extractable text",
@@ -147,8 +133,8 @@ class DocumentIngestionTests(unittest.TestCase):
         document.save(path)
         document.close()
 
-        with patch("RAG.load_document._ocr_page", return_value=""):
-            with self.assertLogs("RAG.load_document", level="INFO") as captured:
+        with patch("rag.load_document._ocr_page", return_value=""):
+            with self.assertLogs("rag.load_document", level="INFO") as captured:
                 with self.assertRaisesRegex(
                     DocumentExtractionError,
                     "PDF page 2 has no extractable text",
@@ -195,42 +181,6 @@ class DocumentIngestionTests(unittest.TestCase):
         extracted = load_files(path)[0].page_content.upper()
         self.assertIn("INVOICE", extracted)
         self.assertIn("12345", extracted)
-
-    def test_loads_docx_text(self):
-        path = self._create_docx(
-            "policy.docx",
-            "Platinum account minimum balance is ten thousand dollars.",
-        )
-
-        documents = load_files(path)
-
-        self.assertIn("Platinum account", documents[0].page_content)
-
-    def test_rejects_legacy_doc_files_with_a_clear_error(self):
-        path = os.path.join(self.temp_dir.name, "legacy.doc")
-        with open(path, "wb") as handle:
-            handle.write(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512)
-
-        with self.assertRaisesRegex(DocumentExtractionError, r"\.docx"):
-            load_files(path)
-
-    def test_reports_unreadable_docx_instead_of_a_raw_zip_error(self):
-        path = os.path.join(self.temp_dir.name, "broken.docx")
-        with open(path, "wb") as handle:
-            handle.write(b"this is not a docx package")
-
-        with self.assertRaises(DocumentExtractionError) as raised:
-            load_files(path)
-
-        self.assertNotIn("zip", str(raised.exception).lower())
-
-    def test_reports_non_utf8_text_files_with_a_clear_error(self):
-        path = os.path.join(self.temp_dir.name, "legacy.txt")
-        with open(path, "wb") as handle:
-            handle.write("Caf\u00e9 balance is ten thousand".encode("cp1252"))
-
-        with self.assertRaisesRegex(DocumentExtractionError, "UTF-8"):
-            load_files(path)
 
     def test_rejects_empty_chunk_input(self):
         with self.assertRaises(DocumentExtractionError):

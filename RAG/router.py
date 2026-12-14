@@ -4,7 +4,7 @@ import os
 from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter, Request,Depends
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
-from RAG.load_document import DocumentExtractionError, load_files
+from rag.load_document import DocumentExtractionError, load_files
 from qdrantDb.qdrant_store import add_to_qdrant
 from rag.chunker import chunk_documents
 from rag.upload_paths import UploadFilenameError, safe_upload_path
