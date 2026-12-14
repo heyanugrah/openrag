@@ -1,7 +1,5 @@
-
 import re
 from typing import Dict
-
 from guardrails.validator_base import (
     Validator,
     PassResult,
