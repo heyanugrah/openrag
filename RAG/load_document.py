@@ -1,7 +1,6 @@
 import io
 import logging
 import os
-
 import pymupdf
 import pytesseract
 from docx2txt import process
@@ -10,11 +9,8 @@ from langchain_core.documents import Document
 from PIL import Image
 
 logger = logging.getLogger(__name__)
-
-
 class DocumentExtractionError(ValueError):
     """Raised when a supported file has no reliably extracted text."""
-
 
 def _ocr_page(page, page_number: int) -> str:
     try:

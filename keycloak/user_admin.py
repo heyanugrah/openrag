@@ -1,23 +1,19 @@
 import logging
 import os
+import httpx
 from typing import Any
 from urllib.parse import quote
-
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
-
 from keycloak.auth import REALM, require_openrag_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/users", tags=["User administration"])
-
+ADMIN_ROLE = "openrag-admin"
 KEYCLOAK_URL = os.getenv("KEYCLOAK_URL", "http://localhost:8080").rstrip("/")
 ADMIN_CLIENT_ID = os.getenv("KEYCLOAK_ADMIN_CLIENT_ID", "")
 ADMIN_CLIENT_SECRET = os.getenv("KEYCLOAK_ADMIN_CLIENT_SECRET", "")
-ADMIN_ROLE = "openrag-admin"
 ADMIN_API_BASE = f"{KEYCLOAK_URL}/admin/realms/{quote(REALM, safe='')}"
-
 
 class ManagedUser(BaseModel):
     id: str
@@ -42,7 +38,6 @@ class CreateUserRequest(BaseModel):
         if not normalized:
             raise ValueError("Username cannot be blank.")
         return normalized
-
 
 class UpdateUserRequest(BaseModel):
     email: str | None = Field(default=None, max_length=255)
@@ -164,7 +159,6 @@ def _managed_user(user: dict[str, Any]) -> ManagedUser:
         last_name=user.get("lastName") if isinstance(user.get("lastName"), str) else None,
         enabled=enabled,
     )
-
 
 async def _get_user(user_id: str) -> dict[str, Any]:
     response = await _admin_request(

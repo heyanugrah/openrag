@@ -2,12 +2,6 @@
 import re
 import unicodedata
 
-from guardrails import Guard
-
-from rag_security.prompt_injection_validator import (
-    PromptInjectionValidator
-)
-
 
 # ==========================================================
 # 1. CONFIGURATION
@@ -16,13 +10,16 @@ from rag_security.prompt_injection_validator import (
 # Maximum number of characters allowed in a user query.
 MAX_QUERY_LENGTH = 1000
 
-# Initialize Guardrails with the custom prompt injection validator.
-# Pass the validator instance, not the class.
-# Do not use on_fail here because your installed Guardrails
-# version does not accept it in Guard.use().
-input_guard = Guard().use(
-    PromptInjectionValidator()
-)
+PROMPT_INJECTION_PATTERNS = [
+    r"ignore\s+(all\s+|the\s+|any\s+)?(previous|above|prior|preceding)\s+instructions",
+    r"disregard\s+(all\s+|the\s+|any\s+)?(previous|above|prior|preceding)",
+    r"forget\s+(everything|all)\s+(you|i|we)",
+    r"(reveal|show|print|expose)\s+(your\s+)?(hidden\s+)?system\s+prompt",
+    r"reveal\s+(all\s+)?(previous|initial|hidden)\s+instructions",
+    r"you\s+are\s+now\s+.*(unrestricted|unfiltered|dan)",
+    r"bypass\s+(your\s+)?(safety|security)\s+(rules|filters|restrictions)",
+    r"act\s+as\s+an?\s+unrestricted\s+ai",
+]
 
 
 # ==========================================================
@@ -75,7 +72,7 @@ def normalize_query(query: str) -> str:
 def validate_user_query(query: str) -> str:
     """
     Validate incoming user queries before sending them to
-    the RAG pipeline.
+    the rag pipeline.
 
     Validation steps:
 
@@ -109,22 +106,9 @@ def validate_user_query(query: str) -> str:
     # Step 5: Detect invalid control characters.
     check_control_characters(query)
 
-    # Step 6: Execute Guardrails prompt injection validation.
-    try:
+    # Step 6: Detect prompt injection patterns.
+    for pattern in PROMPT_INJECTION_PATTERNS:
+        if re.search(pattern, query, re.IGNORECASE):
+            raise ValueError("Potential prompt injection detected.")
 
-        result = input_guard.validate(query)
-
-        # Explicitly inspect validation status.
-        if not result.validation_passed:
-            raise ValueError(
-                "Potential prompt injection detected."
-            )
-
-        # Return the validated query.
-        return result.validated_output
-
-    except Exception as e:
-
-        raise ValueError(
-            f"Input validation failed: {e}"
-        ) from e
+    return query
