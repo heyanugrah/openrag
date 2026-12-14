@@ -8,6 +8,7 @@ from deepeval.metrics import ContextualRelevancyMetric
 from rag_security.provider_policy import get_local_ollama_url
 
 load_dotenv()
+
 mongo_client = MongoClient(os.getenv("MONGODB_URL", "mongodb://localhost:27017/"))
 retrieval_eval_collection = mongo_client["openrag"]["retrieval_evaluations"]
 
