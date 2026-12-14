@@ -1,7 +1,7 @@
 import os
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-import jwt
 from jwt import PyJWKClient
 from dotenv import load_dotenv
 
@@ -10,7 +10,6 @@ load_dotenv()
 KEYCLOAK_URL = os.getenv("KEYCLOAK_URL", "http://localhost:8080")
 REALM = os.getenv("KEYCLOAK_REALM", "openrag")
 CLIENT_ID = os.getenv("KEYCLOAK_CLIENT_ID", "fastapi-app")
-
 JWKS_URL = f"{KEYCLOAK_URL}/realms/{REALM}/protocol/openid-connect/certs"
 
 security = HTTPBearer()
@@ -35,7 +34,6 @@ def verify_keycloak_token(credentials: HTTPAuthorizationCredentials = Depends(se
             detail=f"Could not validate credentials: {str(e)}",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
 
 def require_openrag_admin(
     token_payload: dict = Depends(verify_keycloak_token),

@@ -2,10 +2,8 @@ import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-
 from cryptography.fernet import Fernet
 from rag_security import pii_vault
-
 
 class FakePipeline:
     def __init__(self, client):

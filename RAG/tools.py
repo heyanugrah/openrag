@@ -6,7 +6,7 @@ from qdrant_client import QdrantClient
 from langchain_core.tools import create_retriever_tool
 import os
 from langchain_community.document_compressors import FlashrankRerank
-from MCP.mcp_client import load_mcp_tools
+from mcp_tools.mcp_client import load_mcp_tools
 from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
 
 load_dotenv()

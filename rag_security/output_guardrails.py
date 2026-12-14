@@ -138,7 +138,7 @@ def validate_llm_output(answer: str) -> str:
 # 4. LOCAL TESTING
 # ==========================================================
 # Run this file directly to test the output validation logic.
-# This does not call the LLM or the RAG API.
+# This does not call the LLM or the rag API.
 
 
 # if __name__ == "__main__":

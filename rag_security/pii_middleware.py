@@ -1,9 +1,6 @@
 from typing import Any, Awaitable, Callable
-
 from langchain.agents.middleware import ModelResponse, wrap_model_call, wrap_tool_call
-
 from rag_security.pii_vault import PIITokenVault
-
 
 def create_pii_middleware(vault: PIITokenVault) -> list[Any]:
     @wrap_model_call

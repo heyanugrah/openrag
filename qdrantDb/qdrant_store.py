@@ -1,7 +1,5 @@
 import os
 from dotenv import load_dotenv
-from langchain_community.vectorstores import Chroma
-# from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_qdrant import QdrantVectorStore
 from langchain_ollama import OllamaEmbeddings
 from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
@@ -22,9 +20,6 @@ def add_to_qdrant(chunks):
         base_url=get_local_ollama_url()
     ))
 
-    # Connect to Qdrant and insert the chunks
-    # force_recreate=False ensures new uploads are added to the existing collection.
-    # Recreating it deletes every document indexed by earlier uploads.
     vector_db = QdrantVectorStore.from_documents(
         chunks,
         embeddings,

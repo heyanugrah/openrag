@@ -2,10 +2,8 @@ import ipaddress
 import os
 from urllib.parse import urlparse
 
-
 class ProviderPolicyError(RuntimeError):
     """Raised when a remote service endpoint could receive original text."""
-
 
 def _get_local_service_url(
     env_name: str,
