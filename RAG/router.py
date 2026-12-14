@@ -4,12 +4,12 @@ import os
 from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter, Request,Depends
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
-from rag.load_document import DocumentExtractionError, load_files
+from RAG.load_document import DocumentExtractionError, load_files
 from qdrantDb.qdrant_store import add_to_qdrant
-from rag.chunker import chunk_documents
-from rag.upload_paths import UploadFilenameError, safe_upload_path
-from rag.conversation_store import (get_conversation,list_conversations,register_conversation)
-from rag.models import ChatRequest, ConversationDetail, ConversationSummary
+from RAG.chunker import chunk_documents
+from RAG.upload_paths import UploadFilenameError, safe_upload_path
+from RAG.conversation_store import (get_conversation,list_conversations,register_conversation)
+from RAG.models import ChatRequest, ConversationDetail, ConversationSummary
 from dotenv import load_dotenv
 from slowapi import Limiter
 from slowapi.util import get_remote_address
