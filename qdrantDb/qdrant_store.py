@@ -23,13 +23,14 @@ def add_to_qdrant(chunks):
     ))
 
     # Connect to Qdrant and insert the chunks
-    # force_recreate=False ensures new uploads are added to the existing collection
+    # force_recreate=False ensures new uploads are added to the existing collection.
+    # Recreating it deletes every document indexed by earlier uploads.
     vector_db = QdrantVectorStore.from_documents(
         chunks,
         embeddings,
         url=get_local_qdrant_url(),
         collection_name = os.getenv("COLLECTION_NAME"),
-        force_recreate=True,
+        force_recreate=False,
     )
     #
     # vector_db = Chroma.from_documents(
