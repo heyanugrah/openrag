@@ -50,19 +50,69 @@ def _table_text(page) -> str:
 
 
 def _is_structurally_blank(page) -> bool:
-    return not (
+    has_page_objects = bool(
         page.get_images(full=True)
         or page.get_drawings()
         or list(page.annots() or ())
         or list(page.widgets() or ())
         or page.get_links()
     )
+    ink_ratio, image_ratio = _get_page_visual_coverage(page)
+    return not has_page_objects and ink_ratio == 0.0 and image_ratio == 0.0
+
+
+def _get_page_visual_coverage(page) -> tuple[float, float]:
+    """Return ink and embedded-image coverage ratios for a PDF page."""
+    try:
+        pixmap = page.get_pixmap(
+            matrix=pymupdf.Matrix(1, 1),
+            alpha=False,
+        )
+        image = Image.frombytes(
+            "RGB",
+            (pixmap.width, pixmap.height),
+            pixmap.samples,
+        )
+        grayscale = image.convert("L")
+        sample = grayscale.resize(
+            (max(1, image.width // 4), max(1, image.height // 4))
+        )
+        histogram = sample.histogram()
+        sample_pixels = sum(histogram)
+        if sample_pixels == 0:
+            ink_ratio = 0.0
+        else:
+            ink_pixels = sum(histogram[:245])
+            ink_ratio = ink_pixels / sample_pixels
+    except Exception:
+        ink_ratio = 0.0
+
+    try:
+        page_area = float(page.rect.width * page.rect.height)
+        if page_area <= 0:
+            image_ratio = 0.0
+        else:
+            covered_area = 0.0
+            for image_info in page.get_images(full=True):
+                xref = image_info[0]
+                for rect in page.get_image_rects(xref):
+                    intersection = page.rect & rect
+                    if intersection:
+                        covered_area += float(intersection.width * intersection.height)
+            image_ratio = min(1.0, covered_area / page_area)
+    except Exception:
+        image_ratio = 0.0
+
+    return ink_ratio, image_ratio
 
 
 def _load_pdf(filepath: str) -> list[Document]:
     documents = []
+    blank_skipped_count = 0
+    page_count = 0
     try:
         with pymupdf.open(filepath) as pdf:
+            page_count = pdf.page_count
             for index in range(pdf.page_count):
                 page_number = index + 1
                 try:
@@ -113,11 +163,16 @@ def _load_pdf(filepath: str) -> list[Document]:
 
                 if not text:
                     if _is_structurally_blank(page):
+                        blank_skipped_count += 1
+                        ink_ratio, image_ratio = _get_page_visual_coverage(page)
                         logger.warning(
                             "PDF page extraction status=blank_skipped "
-                            "page=%d char_count=0 method=%s",
+                            "page=%d char_count=0 method=%s "
+                            "ink_coverage=%.4f image_coverage=%.4f",
                             page_number,
                             extraction_method,
+                            ink_ratio,
+                            image_ratio,
                         )
                         continue
 
@@ -156,6 +211,17 @@ def _load_pdf(filepath: str) -> list[Document]:
         raise DocumentExtractionError(
             "PDF contains no extractable text. Verify the scan is legible and OCR is configured."
         )
+    for document in documents:
+        document.metadata["blank_skipped_count"] = blank_skipped_count
+        document.metadata["document_page_count"] = page_count
+    logger.info(
+        "document extraction status=complete "
+        "source=%s page_count=%d extracted_page_count=%d blank_skipped_count=%d",
+        filepath,
+        page_count,
+        len(documents),
+        blank_skipped_count,
+    )
     return documents
 
 
