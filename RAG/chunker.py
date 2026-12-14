@@ -18,3 +18,4 @@ def chunk_documents(docs):
             "Document chunking produced empty content; the file was not indexed."
         )
     return chunks
+
