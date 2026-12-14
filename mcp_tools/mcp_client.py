@@ -1,34 +1,27 @@
-
-"""Expose tools from the local MCP server as tools the LangChain agent can call."""
-
 import sys
 from pathlib import Path
 from typing import Any
-
 from langchain_core.tools import StructuredTool
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp.client.session import ClientSession
+from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.types import TextContent
 
+"""Expose tools from the local mcp server as tools the LangChain agent can call."""
 SERVER_ROOT = Path(__file__).resolve().parent.parent
-# Launch the MCP server as a Python module so package imports work from any caller.
 SERVER_PARAMS = StdioServerParameters(
     command=sys.executable,
-    args=["-m", "MCP.mcp_server"],
+    args=["-m", "mcp_tools.mcp_server"],
     cwd=SERVER_ROOT,
 )
 
-
 async def load_mcp_tools():
-    """Discover server tools and adapt their schemas to LangChain tool wrappers."""
+
     async with stdio_client(SERVER_PARAMS) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
             mcp_tools = (await session.list_tools()).tools
 
     def create_langchain_tool(mcp_tool):
-        # The discovery session is closed before the agent calls a tool, so each
-        # wrapper opens a fresh MCP connection when invoked.
         async def invoke_mcp_tool(**kwargs: Any) -> Any:
             return await call_mcp_tool(mcp_tool.name, kwargs)
 
@@ -50,12 +43,11 @@ async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> Any:
             await session.initialize()
             result = await session.call_tool(tool_name, arguments=arguments)
 
-    # MCP results may contain multiple content blocks; keep their text together.
     text_result = "\n".join(
         item.text for item in result.content if isinstance(item, TextContent)
     )
     if result.is_error:
-        raise RuntimeError(f"MCP tool {tool_name!r} failed: {text_result}")
+        raise RuntimeError(f"mcp tool {tool_name!r} failed: {text_result}")
     if result.structured_content is not None:
         return result.structured_content
     return text_result

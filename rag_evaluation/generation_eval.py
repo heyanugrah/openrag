@@ -10,11 +10,9 @@ from rag_security.provider_policy import get_local_ollama_url
 
 load_dotenv()
 
-# Connect to your running MongoDB container
 mongo_client = MongoClient(os.getenv("MONGODB_URL", "mongodb://localhost:27017/"))
 generation_eval_collection = mongo_client["openrag"]["generation_evaluations"]
 
-# Initialize local Ollama (qwen2.5:7b) as the DeepEval Judge
 local_judge = OllamaModel(
     model=os.getenv("LLM_MODEL", "qwen2.5:7b"),
     base_url=get_local_ollama_url(),
@@ -27,10 +25,7 @@ async def evaluate_generation_async  (
     actual_output: str,
     retrieval_context: list[str]
 ):
-    """
-    Step 2: Asynchronously evaluates LLM faithfulness (no hallucinations)
-    and answer relevancy, then logs to MongoDB.
-    """
+    
     if not retrieval_context:
         return
 

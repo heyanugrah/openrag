@@ -1,13 +1,11 @@
 import os
 import unittest
 from unittest.mock import patch
-
 from rag_security.provider_policy import (
     ProviderPolicyError,
     get_local_ollama_url,
     get_local_qdrant_url,
 )
-
 
 class ProviderPolicyTests(unittest.TestCase):
     def test_allows_loopback_and_docker_host_endpoints(self):

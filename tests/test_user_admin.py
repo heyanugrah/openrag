@@ -1,13 +1,10 @@
 import unittest
 from unittest.mock import patch
-
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-
 from keycloak.auth import verify_keycloak_token
 from keycloak.user_admin import CreateUserRequest, _managed_user
 from main import app
-
 
 class UserAdminTests(unittest.TestCase):
     def setUp(self):
@@ -58,9 +55,7 @@ class UserAdminTests(unittest.TestCase):
             CreateUserRequest(username="   ", temporary_password="temporary")
 
         request = CreateUserRequest(username="  alex  ", temporary_password="temporary")
-
         self.assertEqual(request.username, "alex")
-
 
 if __name__ == "__main__":
     unittest.main()
