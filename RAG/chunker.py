@@ -1,5 +1,5 @@
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from rag.load_document import DocumentExtractionError
+from RAG.load_document import DocumentExtractionError
 
 def chunk_documents(docs):
     if not docs or not any(doc.page_content.strip() for doc in docs):
@@ -18,4 +18,3 @@ def chunk_documents(docs):
             "Document chunking produced empty content; the file was not indexed."
         )
     return chunks
-
