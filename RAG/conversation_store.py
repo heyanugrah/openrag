@@ -4,7 +4,7 @@ from fastapi import HTTPException
 from langchain_core.messages import AIMessage, HumanMessage
 from pymongo.errors import DuplicateKeyError
 from mongoDb.mongo_connect import mongo_client, mongo_memory_saver
-from RAG.models import ConversationDetail, ConversationMessage, ConversationSummary
+from rag.models import ConversationDetail, ConversationMessage, ConversationSummary
 from rag_security.output_guardrails import validate_llm_output
 from rag_security.pii_vault import redact_pii_for_history
 
