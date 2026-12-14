@@ -11,7 +11,6 @@ from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_
 
 load_dotenv()
 
-
 def _get_retriever_tool():
     print("retriever tool called")
     """Internal function to build the Qdrant retriever tool."""
