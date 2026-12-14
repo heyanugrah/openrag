@@ -2,12 +2,12 @@ import hashlib
 import uuid
 import fitz
 from pathlib import Path
-
 from sqlite3 import IntegrityError
 from fastapi import HTTPException
 from database import Base, SessionLocal, engine
 from gcp.gcs_storage import upload_to_gcs, delete_from_gcs
 from rag.model.document_model import DocumentModel
+from tasks.ingestion_tasks import chunking_task
 
 Base.metadata.create_all(engine)
 
@@ -237,6 +237,15 @@ async def upload_validation(file):
         try:
             db.commit()
             db_committed = True
+
+            # Trigger Celery after successful upload and DB commit
+            task = chunking_task.delay(
+                document_id=document_id,
+                gcs_object_name=gcs_object_name
+            )
+
+            print("Task submitted successfully!")
+            print("Task ID:", task.id)
 
         except IntegrityError as exc:
             db.rollback()
