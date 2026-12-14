@@ -2,14 +2,12 @@ import hashlib
 import os
 import re
 import uuid
-from functools import lru_cache
-from typing import Any
-
 import redis.asyncio as redis
 from cryptography.fernet import Fernet
 from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
 from presidio_analyzer.nlp_engine import NlpEngineProvider
-
+from functools import lru_cache
+from typing import Any
 
 PII_ACCESS_ROLE = os.getenv("PII_ACCESS_ROLE", "openrag-pii-access")
 PII_VAULT_TTL_SECONDS = int(os.getenv("PII_VAULT_TTL_SECONDS", "300"))
@@ -31,10 +29,8 @@ _PII_ENTITIES = {
     "CVV",
 }
 
-
 class PIIVaultError(RuntimeError):
     """Raised when PII cannot be protected by the short-lived token vault."""
-
 
 @lru_cache(maxsize=1)
 def _analyzer() -> AnalyzerEngine:

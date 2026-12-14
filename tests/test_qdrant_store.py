@@ -1,9 +1,7 @@
 import os
 import unittest
 from unittest.mock import patch
-
 from qdrantDb import qdrant_store
-
 
 class QdrantStoreTests(unittest.TestCase):
     def test_upload_appends_chunks_without_recreating_the_collection(self):

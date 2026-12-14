@@ -1,18 +1,9 @@
 import os
 
-
 class UploadFilenameError(ValueError):
     """Raised when an uploaded filename cannot be turned into a safe path."""
 
-
 def safe_upload_path(upload_dir: str, filename: str | None) -> str:
-    """Return a path inside ``upload_dir`` for an uploaded file's name.
-
-    Multipart filenames are controlled by the client, so they may contain
-    directory components (``../../etc/passwd``, ``/etc/passwd``,
-    ``..\\..\\windows\\win.ini``). Only the base name is used and the result is
-    checked to stay inside ``upload_dir`` before it is written to.
-    """
     if not isinstance(filename, str) or not filename.strip():
         raise UploadFilenameError("Uploaded file has no filename.")
 

@@ -1,5 +1,5 @@
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from RAG.load_document import DocumentExtractionError
+from rag.load_document import DocumentExtractionError
 
 def chunk_documents(docs):
     if not docs or not any(doc.page_content.strip() for doc in docs):

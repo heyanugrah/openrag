@@ -2,12 +2,10 @@ import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-
 from cryptography.fernet import Fernet
 from langchain.agents.middleware import ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
-
 from rag_security import pii_vault
 from rag_security.pii_middleware import create_pii_middleware
 

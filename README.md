@@ -94,17 +94,17 @@ Keycloak setup.
 ### 2. Document ingestion
 
 1. The frontend uploads a file to `POST /RAG/upload`.
-2. `RAG/load_document.py` extracts PDF text and tables with PyMuPDF, using
+2. `rag/load_document.py` extracts PDF text and tables with PyMuPDF, using
    local Tesseract OCR for scanned pages; text and Word files use text loaders.
    Each PDF page logs its extraction status and character count. Structurally
    blank pages are logged and skipped; pages with content but no text after OCR
    fail the upload. A PDF with no extractable pages is rejected.
-3. `RAG/chunker.py` splits extracted content into 1,000-character chunks with
+3. `rag/chunker.py` splits extracted content into 1,000-character chunks with
    100-character overlap. Empty extraction is rejected instead of indexed.
 4. `qdrantDb/qdrant_store.py` embeds chunks with Ollama's
    `nomic-embed-text` model and writes them to the configured Qdrant collection.
 
-The retriever in `RAG/tools.py` uses `COLLECTION_NAME`, which defaults to
+The retriever in `rag/tools.py` uses `COLLECTION_NAME`, which defaults to
 `knowledge_base`, so ingestion and retrieval use the same Qdrant collection.
 
 ### 3. Chat and retrieval
@@ -144,25 +144,25 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | Path | Responsibility |
 | --- | --- |
 | `main.py` | Creates the FastAPI app, configures CORS, rate limiting, metrics, and routes. |
-| `RAG/router.py` | Upload, chat, and authenticated conversation-history endpoints; orchestrates ingestion, agent execution, validation, and background evaluation. |
-| `RAG/load_document.py` | Extracts text and tables from PDFs, OCRs scanned pages locally, and loads text/Word documents; fails clearly when extraction is empty. |
-| `RAG/chunker.py` | Splits loaded documents into overlapping text chunks. |
-| `RAG/models.py` | Pydantic request models, including the chat request. |
-| `RAG/conversation_store.py` | Associates MongoDB conversation checkpoints with their authenticated owner and serves conversation history. |
-| `RAG/tools.py` | Qdrant retrieval/reranking tool and MCP tool registration. |
-| `RAG/standarragretrieval.py` | Standalone standard-RAG example; not the active API chat path. |
+| `rag/router.py` | Upload, chat, and authenticated conversation-history endpoints; orchestrates ingestion, agent execution, validation, and background evaluation. |
+| `rag/load_document.py` | Extracts text and tables from PDFs, OCRs scanned pages locally, and loads text/Word documents; fails clearly when extraction is empty. |
+| `rag/chunker.py` | Splits loaded documents into overlapping text chunks. |
+| `rag/models.py` | Pydantic request models, including the chat request. |
+| `rag/conversation_store.py` | Associates MongoDB conversation checkpoints with their authenticated owner and serves conversation history. |
+| `rag/tools.py` | Qdrant retrieval/reranking tool and MCP tool registration. |
+| `rag/standarragretrieval.py` | Standalone standard-RAG example; not the active API chat path. |
 | `qdrantDb/qdrant_store.py` | Embeds and writes uploaded chunks to Qdrant. |
 | `agent/agent.py` | Active LangChain agent setup, Portkey model configuration, and MongoDB checkpointer. |
 | `agent/agent_old.py` | Older Ollama/Redis-cache agent implementation; not imported by the active router. |
 | `mongoDb/mongo_connect.py` | MongoDB client and LangGraph checkpoint saver. |
-| `MCP/mcp_client.py` | Discovers MCP tools and exposes them as LangChain tools. |
-| `MCP/mcp_server.py` | Local stdio MCP server; currently includes an employee lookup tool backed by MySQL. |
+| `mcp/mcp_client.py` | Discovers MCP tools and exposes them as LangChain tools. |
+| `mcp/mcp_server.py` | Local stdio MCP server; currently includes an employee lookup tool backed by MySQL. |
 | `database.py` | SQLAlchemy/MySQL engine and session factory used by the MCP server. |
 | `keycloak/auth.py` | Validates bearer tokens and checks the `openrag-admin` realm role. |
 | `keycloak/user_admin.py` | Role-protected user-management API backed by a server-side Keycloak service account. |
 | `rag_security/` | Query validation, prompt-injection checks, provider-boundary PII masking, and the short-lived Redis token vault. |
-| `RAGEvaluation/` | Background retrieval and answer-quality evaluation; results are stored in MongoDB. |
-| `deepEval/evaluate_rag.py` | Separate evaluation example/scaffold; it is not called by the API route. |
+| `rag_evaluation/` | Background retrieval and answer-quality evaluation; results are stored in MongoDB. |
+| `deepeval/evaluate_rag.py` | Separate evaluation example/scaffold; it is not called by the API route. |
 | `frontend/` | Vue 3 chat and document-library UI, Keycloak integration, and API client. |
 | `monitoring/` | Prometheus scrape configuration and provisioned Grafana dashboard. |
 | `compose.yaml` | Local app and dependency services with persistent data volumes. |
@@ -497,7 +497,7 @@ rejection. Use a sanitized, labeled corpus and compare retrieval/generation
 scores for masked versus unmasked baselines before changing recognizer
 thresholds; do not use live customer data for that comparison.
 
-The separate `deepEval/evaluate_rag.py` file is a draft evaluation example and
+The separate `deepeval/evaluate_rag.py` file is a draft evaluation example and
 is not called by the API. It references application symbols that are not
 defined in that file, so treat it as a scaffold rather than a ready-to-run test.
 
