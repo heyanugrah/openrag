@@ -1,11 +1,6 @@
 import uvicorn
 import os
 from dotenv import load_dotenv
-
-load_dotenv()
-os.environ["LANGSMITH_HIDE_INPUTS"] = "true"
-os.environ["LANGSMITH_HIDE_OUTPUTS"] = "true"
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from RAG.router import router
@@ -17,7 +12,10 @@ from slowapi.util import get_remote_address
 
 app = FastAPI(title="OpenRAG API")
 
-# Automatically tracks HTTP requests, latency, and exposes GET /metrics
+load_dotenv()
+os.environ["LANGSMITH_HIDE_INPUTS"] = "true"
+os.environ["LANGSMITH_HIDE_OUTPUTS"] = "true"
+
 Instrumentator().instrument(app).expose(app)
 
 cors_origins = [
@@ -40,7 +38,6 @@ app.add_middleware(
 limiter = Limiter(key_func=get_remote_address)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-
 app.include_router(router)
 app.include_router(user_admin_router)
 
@@ -48,13 +45,5 @@ app.include_router(user_admin_router)
 @app.get("/")
 def health_check():
     return {"status": "ok"}
-
-
-# if __name__ == "__main__":
-#     uvicorn.run(
-#         app,
-#         host=os.getenv("HOST", "127.0.0.1"),
-#         port=int(os.getenv("PORT", "8000")),
-#     )
 
 
