@@ -5,8 +5,8 @@ from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter,
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
 from rag.load_document import DocumentExtractionError, load_files
-from qdrantDb.qdrant_store import add_to_qdrant
-from rag.chunker import chunk_documents
+# from qdrantDb.qdrant_store import add_to_qdrant
+# from rag.chunker import chunk_documents
 from rag.upload_paths import UploadFilenameError, safe_upload_path
 from rag.conversation_store import (get_conversation,list_conversations,register_conversation,)
 from rag.models import ChatRequest, ConversationDetail, ConversationSummary
@@ -57,18 +57,18 @@ async def upload_file(request: Request, file : UploadFile = File(...)):
         await file.seek(0)
         response = await upload_validation(file)
 
-        docs = load_files(file_path)
-        chunks = chunk_documents(docs)
-        add_to_qdrant(
-            chunks,
-            document_id=response["document_id"],
-            gcs_object_name=response["gcs_object_name"],
-        )
+        # docs = load_files(file_path)
+        # chunks = chunk_documents(docs)
+        # add_to_qdrant(
+        #     chunks,
+        #     document_id=response["document_id"],
+        #     gcs_object_name=response["gcs_object_name"],
+        # )
 
-        response.update({
-            "pages_loaded": len(docs),
-            "chunks_stored": len(chunks),
-        })
+        # response.update({
+        #     "pages_loaded": len(docs),
+        #     "chunks_stored": len(chunks),
+        # })
         return response
 
     except DocumentExtractionError as e:

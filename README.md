@@ -481,6 +481,10 @@ devices for conversations created after this feature is deployed. Older
 checkpoints have no verified user-owner association and are not exposed in the
 account history.
 
+## Celery + RabbitMQ
+use this command to create a worker before the fastapi starts in different terminal
+celery -A rabbit.celery_app worker --loglevel=info --pool=solo
+
 ## Evaluation
 
 After a chat response, FastAPI schedules retrieval and generation evaluation as

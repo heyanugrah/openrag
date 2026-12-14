@@ -11,10 +11,8 @@ from PIL import Image
 
 logger = logging.getLogger(__name__)
 
-
 class DocumentExtractionError(ValueError):
     """Raised when a supported file has no reliably extracted text."""
-
 
 def _ocr_page(page, page_number: int) -> str:
     try:
