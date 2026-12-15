@@ -1,11 +1,15 @@
+import asyncio
 import os
-from DSEmp.employee_details import Employee
 from dotenv import load_dotenv
 from deepeval import evaluate
 from deepeval.models import OllamaModel
 from deepeval.test_case import LLMTestCase
 from rag_security.provider_policy import get_local_ollama_url
 from database import SessionLocal
+from sqlalchemy import text
+from langchain_core.messages import ToolMessage
+from agent.agent import get_rag_agent
+from rag_security.pii_vault import PIITokenVault
 from deepeval.metrics import (
     FaithfulnessMetric,
     AnswerRelevancyMetric,
@@ -54,36 +58,39 @@ metrics = [
     )
 ]
 
-test_case_1 = LLMTestCase(
-    input="What is the minimum balance required for a Platinum account?",
-
-    actual_output=(
-        "The minimum daily balance required "
-        "for a Platinum account is $10,000."
-    ),
-
-    expected_output=(
-        "A minimum daily balance of $10,000 "
-        "is required for Platinum accounts."
-    ),
-
-    retrieval_context=[
-        "Platinum Tier Policy: Requires a minimum "
-        "daily balance of $10,000 to waive monthly "
-        "maintenance fees."
+async def get_rag_response(question: str) -> tuple[str, list]:
+    """Run one question through the active RAG agent for evaluation."""
+    vault = PIITokenVault(
+        user_id="deepeval",
+        thread_id="deepeval",
+    )
+    agent = await get_rag_agent(vault)
+    masked_question = await vault.mask_text(question)
+    result = await agent.ainvoke(
+        {"messages": [("user", masked_question)]},
+        config={"configurable": {"thread_id": "deepeval"}},
+    )
+    messages = result["messages"]
+    actual_output = await vault.mask_text(messages[-1].content)
+    retrieved_docs = [
+        str(message.content)
+        for message in messages
+        if isinstance(message, ToolMessage)
     ]
-)
+    return actual_output, retrieved_docs
 
 
 def create_test_case(employee_id):
-
     db = SessionLocal()
     try:
-        employee = (
-            db.query(Employee)
-            .filter(Employee.id == employee_id)
-            .first()
+        result = db.execute(
+            text(
+                "SELECT id, name, email, department, salary "
+                "FROM employees WHERE id = :employee_id"
+            ),
+            {"employee_id": employee_id},
         )
+        employee = result.mappings().first()
 
         if not employee:
             raise ValueError("Employee not found")
@@ -92,14 +99,16 @@ def create_test_case(employee_id):
             f"What is the salary of {employee.name}? "
             f"Employee ID is {employee.id}"
         )
-        actual_output, retrieved_docs = get_rag_response(question)
+        actual_output, retrieved_docs = asyncio.run(
+            get_rag_response(question)
+        )
         expected_output = (
             f"{employee.name}, employee ID {employee.id}, "
             f"has a salary of {employee.salary}."
         )
 
         retrieval_context = [
-            doc.page_content for doc in retrieved_docs
+            doc for doc in retrieved_docs
         ]
         return LLMTestCase(
             input=question,
@@ -111,9 +120,10 @@ def create_test_case(employee_id):
     finally:
         db.close()
 
-test_case = create_test_case(employee_id=2)
-evaluate(
-    test_cases=[test_case],
-    metrics=metrics
-)
+if __name__ == "__main__":
+    test_case = create_test_case(employee_id=2)
+    evaluate(
+        test_cases=[test_case],
+        metrics=metrics,
+    )
 

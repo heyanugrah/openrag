@@ -19,3 +19,12 @@ class ConversationMessage(BaseModel):
 class ConversationDetail(ConversationSummary):
     messages: list[ConversationMessage]
 
+class DocumentSummary(BaseModel):
+    document_id: str
+    filename: str
+    status: str
+    file_size: int
+    total_pages: int
+    gcs_object_name: str | None
+    uploaded_at: datetime
+
