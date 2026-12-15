@@ -1,0 +1,27 @@
+{
+  "chunks": [
+    {
+      "text": "The Platinum account requires a minimum balance of ten thousand dollars."
+    },
+    {
+      "text": "Airport lounge access is included with the Platinum account."
+    },
+    {
+      "text": "The employee handbook covers leave, benefits, and workplace policies."
+    }
+  ],
+  "queries": [
+    {
+      "query": "What is the minimum balance for the Platinum account?",
+      "relevant_chunk_indices": [0]
+    },
+    {
+      "query": "Which account benefit includes airport lounge access?",
+      "relevant_chunk_indices": [1]
+    },
+    {
+      "query": "Where are employee leave and benefits described?",
+      "relevant_chunk_indices": [2]
+    }
+  ]
+}
