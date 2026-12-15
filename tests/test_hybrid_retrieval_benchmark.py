@@ -6,7 +6,6 @@ from rag_evaluation.hybrid_retrieval_benchmark import (
     reciprocal_rank_fusion,
 )
 
-
 class HybridRetrievalBenchmarkTests(unittest.TestCase):
     def test_bm25_ranks_exact_keyword_match_first(self):
         bm25 = BM25(

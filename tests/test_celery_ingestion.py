@@ -2,10 +2,8 @@ import os
 import tempfile
 import unittest
 from unittest.mock import patch
-
 from rabbit.celery_app import celery_app
 from tasks.ingestion_tasks import chunking_task
-
 
 class CeleryIngestionTests(unittest.TestCase):
     def setUp(self):

@@ -1,7 +1,6 @@
 import unittest
 
 from fastapi.testclient import TestClient
-
 from keycloak.auth import verify_keycloak_token
 from main import app
 
