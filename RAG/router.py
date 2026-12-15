@@ -9,7 +9,16 @@ from rag.load_document import DocumentExtractionError
 # from rag.chunker import chunk_documents
 from rag.upload_paths import UploadFilenameError, safe_upload_path
 from rag.conversation_store import (get_conversation,list_conversations,register_conversation,)
-from rag.model.models import ChatRequest, ConversationDetail, ConversationSummary
+from rag.model.models import (
+    ChatRequest,
+    ConversationDetail,
+    ConversationSummary,
+    DocumentSummary,
+)
+from database import SessionLocal
+from rag.model.document_model import DocumentModel
+from gcp.gcs_storage import delete_from_gcs
+from qdrantDb.qdrant_store import delete_document_from_qdrant
 from dotenv import load_dotenv
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -62,7 +71,7 @@ async def upload_file(
 
     try:
         await file.seek(0)
-        response = await upload_validation(file)
+        response = await upload_validation(file, user_id)
 
         # docs = load_files(file_path)
         # chunks = chunk_documents(docs)
@@ -90,7 +99,83 @@ async def upload_file(
 
         if os.path.exists(file_path):
             os.remove(file_path)
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Document upload failed")
+        raise HTTPException(status_code=500, detail="Document upload failed.")
+
+
+@router.get("/documents", response_model=list[DocumentSummary])
+@limiter.limit("30/minute")
+def list_documents(
+    request: Request,
+    token_payload: dict = Depends(verify_keycloak_token),
+):
+    user_id = token_payload.get("sub")
+    if not isinstance(user_id, str) or not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
+
+    db = SessionLocal()
+    try:
+        records = (
+            db.query(DocumentModel)
+            .filter(DocumentModel.owner_user_id == user_id)
+            .order_by(DocumentModel.uploaded_at.desc())
+            .all()
+        )
+        return [
+            DocumentSummary(
+                document_id=record.document_id,
+                filename=record.filename,
+                status=record.status,
+                file_size=record.file_size,
+                total_pages=record.total_pages,
+                gcs_object_name=record.gcs_object_name,
+                uploaded_at=record.uploaded_at,
+            )
+            for record in records
+        ]
+    finally:
+        db.close()
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+@limiter.limit("30/minute")
+def delete_document(
+    document_id: str,
+    request: Request,
+    token_payload: dict = Depends(verify_keycloak_token),
+):
+    user_id = token_payload.get("sub")
+    if not isinstance(user_id, str) or not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
+
+    db = SessionLocal()
+    try:
+        record = (
+            db.query(DocumentModel)
+            .filter(
+                DocumentModel.document_id == document_id,
+                DocumentModel.owner_user_id == user_id,
+            )
+            .first()
+        )
+        if record is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+
+        try:
+            if record.gcs_object_name:
+                delete_from_gcs(record.gcs_object_name)
+            delete_document_from_qdrant(document_id)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Document could not be removed from storage.",
+            ) from exc
+
+        db.delete(record)
+        db.commit()
+        return None
+    finally:
+        db.close()
 
 
 @router.get("/conversations", response_model=list[ConversationSummary])

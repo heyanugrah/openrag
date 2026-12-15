@@ -4,20 +4,43 @@ from qdrantDb.qdrant_store import add_to_qdrant
 from rag.chunker import chunk_documents
 from rag.load_document import  load_files
 from rabbit.celery_app import celery_app
+from database import SessionLocal
+from rag.model.document_model import DocumentModel
 
-@celery_app.task(name="tasks.ingestion_tasks.chunking_task")
-def chunking_task(document_id, gcs_object_name):
+def _update_document_status(document_id: str, status: str) -> None:
+    db = SessionLocal()
+    try:
+        document = db.get(DocumentModel, document_id)
+        if document is not None:
+            document.status = status
+            db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+@celery_app.task(
+    name="tasks.ingestion_tasks.chunking_task",
+    bind=True,
+    autoretry_for=(RuntimeError,),
+    retry_backoff=True,
+    retry_backoff_max=300,
+    retry_kwargs={"max_retries": 3},
+)
+def chunking_task(self, document_id, gcs_object_name):
 
     print("CELERY TASK RECEIVED!")
     print("Document ID:", document_id)
     print("GCS Object:", gcs_object_name)
-
-    file_path = download_from_gcs(
-        gcs_object_name,
-        f"temp/{document_id}.pdf"
-    )
+    file_path = None
 
     try:
+        _update_document_status(document_id, "PROCESSING")
+        file_path = download_from_gcs(
+            gcs_object_name,
+            f"temp/{document_id}.pdf"
+        )
         docs = load_files(file_path)
         chunks = chunk_documents(docs)
 
@@ -26,8 +49,13 @@ def chunking_task(document_id, gcs_object_name):
             document_id=document_id,
             gcs_object_name=gcs_object_name,
         )
+        _update_document_status(document_id, "INDEXED")
         return "BRINE LAKES Celery is working!"
 
+    except Exception:
+        _update_document_status(document_id, "FAILED")
+        raise
+
     finally:
-        if os.path.exists(file_path):
+        if file_path and os.path.exists(file_path):
             os.remove(file_path)

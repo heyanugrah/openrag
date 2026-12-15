@@ -32,6 +32,9 @@ def add_to_qdrant(chunks, document_id=None, gcs_object_name=None):
     vectors = embeddings.embed_documents(
         [chunk.page_content for chunk in chunks]
     )
+    if not vectors or any(len(vector) != 768 for vector in vectors):
+        raise RuntimeError("Embedding model returned vectors with an invalid dimension.")
+
     points = []
     for index, (chunk, vector) in enumerate(zip(chunks, vectors)):
         metadata = dict(chunk.metadata)
@@ -58,3 +61,24 @@ def add_to_qdrant(chunks, document_id=None, gcs_object_name=None):
         points=points,
     )
     return len(points)
+
+
+def delete_document_from_qdrant(document_id: str) -> None:
+    collection_name = os.getenv("COLLECTION_NAME", "knowledge_base")
+    client = QdrantClient(
+        url=get_local_qdrant_url(),
+        check_compatibility=False,
+    )
+    client.delete(
+        collection_name=collection_name,
+        points_selector=models.FilterSelector(
+            filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="metadata.document_id",
+                        match=models.MatchValue(value=document_id),
+                    )
+                ]
+            )
+        ),
+    )

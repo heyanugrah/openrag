@@ -5,7 +5,6 @@ import {
   ArrowUp,
   BadgeCheck,
   BookOpen,
-  Check,
   CheckCircle2,
   ChevronDown,
   CircleHelp,
@@ -25,8 +24,10 @@ import {
   X,
 } from '@lucide/vue'
 import {
+  deleteDocument,
   getConversationHistory,
   listConversations,
+  listDocuments,
   sendChatMessage,
   uploadDocument,
   type ConversationSummary,
@@ -50,6 +51,7 @@ type Message = {
 }
 type DocumentItem = {
   id: string
+  backendId?: string
   name: string
   size: number
   file?: File
@@ -79,6 +81,7 @@ const messageList = ref<HTMLElement | null>(null)
 const composer = ref<HTMLTextAreaElement | null>(null)
 const isDragging = ref(false)
 const mobileMenuOpen = ref(false)
+const documentPollingTimers = new Map<string, number>()
 
 const isAuthenticated = computed(() => Boolean(username.value))
 const activeViewLabel = computed(() => ({
@@ -114,7 +117,10 @@ onMounted(async () => {
     username.value = getAuthenticatedUsername()
     isAdmin.value = hasRealmRole('openrag-admin')
     authState.value = 'ready'
-    if (isAuthenticated.value) await refreshConversationList()
+    if (isAuthenticated.value) {
+      await refreshConversationList()
+      await refreshDocumentList()
+    }
   } catch {
     authState.value = 'error'
     authError.value = 'Could not connect to sign-in. Check your Keycloak settings and try again.'
@@ -145,6 +151,101 @@ async function refreshConversationList() {
   } finally {
     historyLoading.value = false
   }
+}
+
+async function refreshDocumentList() {
+  if (!isAuthenticated.value) return
+
+  try {
+    const token = await getAccessToken()
+    const records = await listDocuments(token)
+    documents.value = records.map((record) => ({
+      id: record.document_id,
+      backendId: record.document_id,
+      name: record.filename,
+      size: record.file_size,
+      uploadedAt: new Date(record.uploaded_at),
+      status: record.status === 'INDEXED'
+        ? 'ready'
+        : record.status === 'UPLOADED' || record.status === 'PROCESSING'
+          ? 'uploading'
+          : 'error',
+      detail: record.status === 'INDEXED'
+        ? `${record.total_pages} ${record.total_pages === 1 ? 'page' : 'pages'} · Searchable`
+        : record.status === 'UPLOADED'
+          ? 'Queued for indexing'
+          : record.status === 'PROCESSING'
+            ? 'Processing document'
+            : record.status,
+    }))
+  } catch (error) {
+    if (error instanceof Error) historyError.value = error.message
+  }
+}
+
+async function pollDocumentStatus(documentId: string) {
+  if (documentPollingTimers.has(documentId)) return
+
+  const startedAt = Date.now()
+  const poll = async () => {
+    try {
+      const token = await getAccessToken()
+      const records = await listDocuments(token)
+      const record = records.find((item) => item.document_id === documentId)
+      if (!record) {
+        updateDocument(documentId, {
+          status: 'error',
+          detail: 'Document is no longer available.',
+        })
+        documentPollingTimers.delete(documentId)
+        return
+      }
+
+      if (record.status === 'INDEXED') {
+        updateDocument(documentId, {
+          status: 'ready',
+          pages: record.total_pages,
+          detail: `${record.total_pages} ${record.total_pages === 1 ? 'page' : 'pages'} · Searchable`,
+        })
+        documentPollingTimers.delete(documentId)
+        return
+      }
+
+      if (record.status === 'FAILED' || record.status === 'QUEUE_FAILED') {
+        updateDocument(documentId, {
+          status: 'error',
+          detail: record.status === 'QUEUE_FAILED'
+            ? 'Document stored but indexing could not be queued.'
+            : 'Document indexing failed. Please retry.',
+        })
+        documentPollingTimers.delete(documentId)
+        return
+      }
+
+      if (Date.now() - startedAt >= 120_000) {
+        updateDocument(documentId, {
+          status: 'error',
+          detail: 'Indexing is taking longer than expected. Please retry.',
+        })
+        documentPollingTimers.delete(documentId)
+        return
+      }
+
+      const timerId = window.setTimeout(() => {
+        documentPollingTimers.delete(documentId)
+        void pollDocumentStatus(documentId)
+      }, 2000)
+      documentPollingTimers.set(documentId, timerId)
+    } catch (error) {
+      updateDocument(documentId, {
+        status: 'error',
+        detail: error instanceof Error ? error.message : 'Could not check indexing status.',
+      })
+      documentPollingTimers.delete(documentId)
+    }
+  }
+
+  await poll()
 }
 
 function startNewConversation() {
@@ -312,10 +413,12 @@ async function uploadFiles(files: File[]) {
         uploadTimeout,
       ])
       updateDocument(document.id, {
-        status: 'ready',
+        status: 'uploading',
         pages: result.total_pages,
+        backendId: result.document_id,
         detail: `${result.total_pages} ${result.total_pages === 1 ? 'page' : 'pages'} · ${result.status === 'UPLOADED' ? 'Uploaded and queued for indexing' : result.message}`,
       })
+      void pollDocumentStatus(result.document_id)
     } catch (error) {
       updateDocument(document.id, {
         status: 'error',
@@ -329,7 +432,9 @@ async function uploadFiles(files: File[]) {
 }
 
 function updateDocument(documentId: string, patch: Partial<DocumentItem>) {
-  const document = documents.value.find((item) => item.id === documentId)
+  const document = documents.value.find(
+    (item) => item.id === documentId || item.backendId === documentId,
+  )
   if (document) Object.assign(document, patch)
 }
 
@@ -339,11 +444,22 @@ function retryDocument(document: DocumentItem) {
     return
   }
   const file = document.file
-  removeDocument(document.id)
+  void removeDocument(document.id)
   void uploadFiles([file])
 }
 
-function removeDocument(documentId: string) {
+async function removeDocument(documentId: string) {
+  const document = documents.value.find((item) => item.id === documentId)
+  if (document?.backendId) {
+    try {
+      const token = await getAccessToken()
+      await deleteDocument(document.backendId, token)
+    } catch (error) {
+      historyError.value =
+        error instanceof Error ? error.message : 'Could not remove this document.'
+      return
+    }
+  }
   documents.value = documents.value.filter((document) => document.id !== documentId)
 }
 
@@ -686,7 +802,11 @@ async function signOut() {
                 <span v-else-if="document.status === 'error'" class="source-error">{{ document.detail }}</span>
                 <span v-else>{{ document.detail }}</span>
               </div>
-              <span v-if="document.status === 'ready'" class="source-check"><Check :size="13" /></span>
+              <span v-if="document.status === 'ready'" class="source-actions">
+                <button type="button" aria-label="Remove document" title="Remove" @click.stop="removeDocument(document.id)">
+                  <X :size="13" />
+                </button>
+              </span>
               <span v-else-if="document.status === 'uploading'" class="source-spinner"></span>
               <span v-else class="source-actions">
                 <button type="button" aria-label="Retry failed upload" title="Retry" @click.stop="retryDocument(document)">Retry</button>
@@ -758,7 +878,12 @@ async function signOut() {
                   {{ document.detail }}
                 </span>
               </div>
-              <span v-if="document.status === 'ready'" class="document-status status-ready"><CheckCircle2 :size="15" /> Searchable</span>
+              <span v-if="document.status === 'ready'" class="document-actions">
+                <span class="document-status status-ready"><CheckCircle2 :size="15" /> Searchable</span>
+                <button type="button" class="document-remove" aria-label="Remove document" @click="removeDocument(document.id)">
+                  <X :size="14" /> Remove
+                </button>
+              </span>
               <span v-else-if="document.status === 'uploading'" class="document-status status-uploading"><span class="source-spinner"></span> Processing</span>
               <span v-else class="document-actions">
                 <button type="button" class="document-retry" @click="retryDocument(document)">Retry</button>
