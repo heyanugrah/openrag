@@ -375,7 +375,7 @@ async function signOut() {
   <div class="app-shell">
     <aside class="sidebar" :class="{ 'sidebar-open': mobileMenuOpen }">
       <a class="brand" href="#" aria-label="OpenRAG home" @click.prevent="activeView = 'chat'">
-        <span class="brand-mark"><span></span><span></span><span></span></span>
+        <img class="brand-mark" src="/openrag-icon.svg" alt="" />
         <span class="brand-name">openrag<span class="brand-period">.</span></span>
       </a>
 
@@ -534,7 +534,7 @@ async function signOut() {
           @drop.prevent="handleDrop"
         >
           <div v-if="messages.length === 0" class="welcome-state">
-            <div class="welcome-icon"><Sparkles :size="21" :stroke-width="1.7" /></div>
+            <img class="welcome-icon" src="/openrag-icon.svg" alt="OpenRAG" />
             <p class="eyebrow">YOUR KNOWLEDGE, IN CONVERSATION</p>
             <h1>Good questions<br /><span>make clearer answers.</span></h1>
             <p class="welcome-copy">
@@ -587,7 +587,7 @@ async function signOut() {
             >
               <div class="message-avatar" :class="{ 'assistant-avatar': message.role === 'assistant' }">
                 <span v-if="message.role === 'user'">{{ username?.slice(0, 1).toUpperCase() || 'Y' }}</span>
-                <span v-else class="mini-brand-mark"><i></i><i></i><i></i></span>
+                <img v-else class="mini-brand-mark" src="/openrag-icon.svg" alt="" />
               </div>
               <div class="message-body">
                 <div class="message-meta">
@@ -598,7 +598,7 @@ async function signOut() {
               </div>
             </article>
             <article v-if="isSending" class="message-row message-assistant">
-              <div class="message-avatar assistant-avatar"><span class="mini-brand-mark"><i></i><i></i><i></i></span></div>
+              <div class="message-avatar assistant-avatar"><img class="mini-brand-mark" src="/openrag-icon.svg" alt="" /></div>
               <div class="message-body">
                 <div class="message-meta"><strong>OpenRAG assistant</strong></div>
                 <div class="typing-indicator" aria-label="Assistant is responding"><i></i><i></i><i></i></div>

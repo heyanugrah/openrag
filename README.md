@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/openrag-icon.svg" alt="OpenRAG fox logo" width="104" height="104" />
+  <img src="assets/openrag-icon.svg" alt="OpenRAG application icon" width="104" height="104" />
   <h1>OpenRAG</h1>
   <p><strong>A document-grounded assistant built with RAG, tools, and observability.</strong></p>
 </div>
@@ -35,23 +35,29 @@ authentication, an MCP tool server, and quality/operations instrumentation.
 ```mermaid
 flowchart LR
     U[User] --> FE[Vue 3 + Vite browser app]
-    FE <-->|OIDC login with PKCE| KC[Keycloak]
+    FE <-->|OIDC login with PKCE| KC[Keycloak<br/>OpenRAG login theme]
 
-    FE -->|Multipart upload| API[FastAPI]
+    FE -->|Authenticated multipart upload| API[FastAPI]
     FE -->|Chat + bearer token| API
 
-    API -->|POST /RAG/upload| LOAD[LangChain document loaders]
-    LOAD --> CHUNK[Recursive text splitting]
+    API -->|POST /RAG/upload| DB[(MySQL<br/>document metadata)]
+    API -->|Publish ingestion task| RABBIT[(RabbitMQ<br/>Celery broker)]
+    RABBIT --> CELERY[Celery worker]
+    GCS[(Google Cloud Storage)] --> CELERY
+    CELERY -->|Download PDF| GCS
+    CELERY -->|PDF text, tables, OCR; blank pages skipped| LOAD[LangChain document loaders]
+    LOAD --> CHUNK[1,000-character chunks<br/>100-character overlap]
     CHUNK --> EMB[Ollama embeddings<br/>nomic-embed-text]
     EMB --> Q[(Qdrant<br/>knowledge_base)]
+    CELERY --> DB
 
     API -->|POST /RAG/chat| AUTH[JWT verification]
     AUTH --> IN[Input validation<br/>Guardrails + custom checks]
     IN --> PII[PII tokenization<br/>Redis vault, 5-minute TTL]
     PII <--> VAULT[(Encrypted Redis<br/>short-lived token mappings)]
-    PII --> AGENT[LangChain agent]
+    PII --> AGENT[LangChain agent<br/>Masks retrieved context]
     AGENT -->|Chat model requests| PORTKEY[Portkey gateway]
-    PII -->|Only restored for trusted tool calls| RETRIEVE[Qdrant retriever<br/>FlashRank reranking]
+    PII -->|Restore only inside trusted tool calls| RETRIEVE[Qdrant dense retriever<br/>FlashRank reranking]
     PORTKEY --> MODEL[Configured LLM provider/model]
     RETRIEVE --> Q
     AGENT --> MCPCLIENT[MCP client]
@@ -104,6 +110,9 @@ Keycloak setup.
    100-character overlap. Empty extraction is rejected instead of indexed.
 4. `qdrantDb/qdrant_store.py` embeds chunks with Ollama's
    `nomic-embed-text` model and writes them to the configured Qdrant collection.
+5. After the database commit, FastAPI publishes `chunking_task` to RabbitMQ.
+   The Celery worker downloads the PDF from GCS, extracts and chunks it, and
+   indexes the chunks asynchronously.
 
 The retriever in `RAG/tools.py` uses `COLLECTION_NAME`, which defaults to
 `knowledge_base`, so ingestion and retrieval use the same Qdrant collection.
@@ -153,6 +162,8 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | `RAG/tools.py` | Qdrant retrieval/reranking tool and MCP tool registration. |
 | `RAG/standarragretrieval.py` | Standalone standard-RAG example; not the active API chat path. |
 | `qdrantDb/qdrant_store.py` | Embeds and writes uploaded chunks to Qdrant. |
+| `rabbit/celery_app.py` | Configures the RabbitMQ-backed Celery application. |
+| `tasks/ingestion_tasks.py` | Downloads uploaded PDFs from GCS and performs asynchronous extraction, chunking, and Qdrant indexing. |
 | `agent/agent.py` | Active LangChain agent setup, Portkey model configuration, and MongoDB checkpointer. |
 | `agent/agent_old.py` | Older Ollama/Redis-cache agent implementation; not imported by the active router. |
 | `mongoDb/mongo_connect.py` | MongoDB client and LangGraph checkpoint saver. |
@@ -162,7 +173,7 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | `keycloak/auth.py` | Validates bearer tokens and checks the `openrag-admin` realm role. |
 | `keycloak/user_admin.py` | Role-protected user-management API backed by a server-side Keycloak service account. |
 | `rag_security/` | Query validation, prompt-injection checks, provider-boundary PII masking, and the short-lived Redis token vault. |
-| `RAGEvaluation/` | Background retrieval and answer-quality evaluation; results are stored in MongoDB. |
+| `rag_evaluation/` | Background retrieval and answer-quality evaluation plus the standalone hybrid retrieval benchmark. |
 | `deepEval/evaluate_rag.py` | Separate evaluation example/scaffold; it is not called by the API route. |
 | `frontend/` | Vue 3 chat and document-library UI, Keycloak integration, and API client. |
 | `monitoring/` | Prometheus scrape configuration and provisioned Grafana dashboard. |
@@ -497,10 +508,21 @@ write scores/reasons to the `openrag` MongoDB database:
 The chat evaluators receive masked queries, answers, and retrieval context.
 `tests/test_pii_vault.py` covers PII tokenization, reversible request scoping,
 role gating, and preserving non-PII retrieval terms. `tests/test_document_ingestion.py`
-covers clean PDFs, table text preservation, OCR fallback, and empty-scan
-rejection. Use a sanitized, labeled corpus and compare retrieval/generation
-scores for masked versus unmasked baselines before changing recognizer
-thresholds; do not use live customer data for that comparison.
+covers clean PDFs, table text preservation, OCR fallback, blank-page skipping,
+stamp/signature handling, and empty-scan rejection.
+`tests/test_hybrid_retrieval_benchmark.py` covers the benchmark's BM25, reciprocal
+rank fusion, and retrieval metric helpers.
+
+Run the controlled dense-only versus BM25+dense benchmark with the same chunks,
+queries, reranker setting, and evaluation cutoff:
+
+```powershell
+.\.venv\Scripts\python.exe rag_evaluation\hybrid_retrieval_benchmark.py rag_evaluation\hybrid_retrieval_example.json
+```
+
+Use a sanitized, labeled corpus and compare retrieval/generation scores for
+masked versus unmasked baselines before changing recognizer thresholds; do not
+use live customer data for that comparison.
 
 The separate `deepEval/evaluate_rag.py` file is a draft evaluation example and
 is not called by the API. It references application symbols that are not
@@ -508,14 +530,14 @@ defined in that file, so treat it as a scaffold rather than a ready-to-run test.
 
 ## Known limitations and security notes
 
-- **Protect uploads before deployment.** `POST /RAG/upload` currently has no
-  Keycloak dependency, even though chat does. Do not expose it publicly without
-  adding authorization and appropriate file-size/type controls.
+- **Keep upload controls enforced.** `POST /RAG/upload` requires a valid
+  Keycloak bearer token. Continue applying file-size limits and document
+  validation before exposing the service publicly.
 - **Uploads append to one collection.** `qdrantDb/qdrant_store.py` adds chunks
   to the existing `COLLECTION_NAME` collection and only creates it when it is
   missing, so a later upload no longer removes previously indexed documents.
-  Re-uploading the same file still stores duplicate chunks, and there is no
-  endpoint for deleting a single document yet.
+  Re-uploading the same file is rejected as a duplicate and there is no endpoint
+  for deleting a single document yet.
 - **Keep secrets out of Git.** Use `.env.example` for placeholders and keep real
   credentials in an ignored `.env`. If a real `.env` has already been committed,
   ignoring it does not remove it from Git history. Rotate any credentials that
