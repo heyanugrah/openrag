@@ -6,6 +6,7 @@ from deepeval.models import OllamaModel
 from deepeval.test_case import LLMTestCase
 from deepeval.metrics import ContextualRelevancyMetric
 from rag_security.provider_policy import get_local_ollama_url
+from rag_evaluation.pii_quality import pii_quality_threshold
 
 load_dotenv()
 
@@ -39,7 +40,7 @@ async def evaluate_retrieval_async(
         )
 
         contextual_relevancy = ContextualRelevancyMetric(
-            threshold=0.7,
+            threshold=pii_quality_threshold(query, actual_output, *retrieval_context),
             model=local_judge,
             include_reason=True
         )

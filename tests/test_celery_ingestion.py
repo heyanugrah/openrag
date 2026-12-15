@@ -40,6 +40,9 @@ class CeleryIngestionTests(unittest.TestCase):
             patch(
                 "tasks.ingestion_tasks.add_to_qdrant"
             ) as add_to_qdrant,
+            patch(
+                "tasks.ingestion_tasks._update_document_status"
+            ) as update_status,
         ):
             result = chunking_task.run(
                 document_id="document-123",
@@ -56,6 +59,10 @@ class CeleryIngestionTests(unittest.TestCase):
             fake_chunks,
             document_id="document-123",
             gcs_object_name="documents/document-123.pdf",
+        )
+        self.assertEqual(
+            [call.args[1] for call in update_status.call_args_list],
+            ["PROCESSING", "INDEXED"],
         )
         self.assertIsInstance(result, str)
         self.assertFalse(os.path.exists(self.downloaded_file))
@@ -76,6 +83,9 @@ class CeleryIngestionTests(unittest.TestCase):
             patch(
                 "tasks.ingestion_tasks.add_to_qdrant"
             ) as add_to_qdrant,
+            patch(
+                "tasks.ingestion_tasks._update_document_status"
+            ) as update_status,
         ):
             with self.assertRaisesRegex(RuntimeError, "OCR failed"):
                 chunking_task.run(
@@ -85,6 +95,7 @@ class CeleryIngestionTests(unittest.TestCase):
 
         chunk_documents.assert_not_called()
         add_to_qdrant.assert_not_called()
+        self.assertIn("FAILED", [call.args[1] for call in update_status.call_args_list])
         self.assertFalse(os.path.exists(self.downloaded_file))
 
     def test_task_removes_download_when_qdrant_indexing_fails(self):
@@ -108,6 +119,9 @@ class CeleryIngestionTests(unittest.TestCase):
                 "tasks.ingestion_tasks.add_to_qdrant",
                 side_effect=RuntimeError("Qdrant unavailable"),
             ),
+            patch(
+                "tasks.ingestion_tasks._update_document_status"
+            ) as update_status,
         ):
             with self.assertRaisesRegex(RuntimeError, "Qdrant unavailable"):
                 chunking_task.run(
@@ -116,6 +130,7 @@ class CeleryIngestionTests(unittest.TestCase):
                 )
 
         self.assertFalse(os.path.exists(self.downloaded_file))
+        self.assertIn("FAILED", [call.args[1] for call in update_status.call_args_list])
 
     def test_task_failure_is_propagated_to_celery(self):
         with (
@@ -126,6 +141,9 @@ class CeleryIngestionTests(unittest.TestCase):
             patch(
                 "tasks.ingestion_tasks.load_files"
             ) as load_files,
+            patch(
+                "tasks.ingestion_tasks._update_document_status"
+            ) as update_status,
         ):
             with self.assertRaisesRegex(RuntimeError, "GCS download failed"):
                 chunking_task.run(
@@ -134,6 +152,7 @@ class CeleryIngestionTests(unittest.TestCase):
                 )
 
         load_files.assert_not_called()
+        self.assertIn("FAILED", [call.args[1] for call in update_status.call_args_list])
 
 
 if __name__ == "__main__":

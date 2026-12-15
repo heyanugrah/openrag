@@ -1,4 +1,5 @@
 import os
+import re
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -47,6 +48,7 @@ class FakeAnalyzer:
         for value, entity in (
             ("John Smith", "PERSON"),
             ("42", "EMPLOYEE_ID"),
+            ("27ABCDE1234F1Z5", "GSTIN"),
         ):
             start = text.find(value)
             if start >= 0:
@@ -115,12 +117,61 @@ class PIITokenVaultTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(await self.vault.restore_text(masked), text)
 
+    async def test_masks_and_restores_gstin(self):
+        text = "GSTIN 27ABCDE1234F1Z5 belongs to the customer."
+
+        masked = await self.vault.mask_text(text)
+
+        self.assertNotIn("27ABCDE1234F1Z5", masked)
+        self.assertRegex(
+            masked,
+            r"GSTIN \[PII_GSTIN_[A-F0-9]{32}_1\]",
+        )
+        self.assertEqual(await self.vault.restore_text(masked), text)
+
+    async def test_distinguishes_repeated_and_different_people_in_relationships(self):
+        class RelationshipAnalyzer:
+            def analyze(self, text, language, score_threshold):
+                findings = []
+                for value in ("Alice", "Bob", "Carol"):
+                    cursor = 0
+                    while True:
+                        start = text.find(value, cursor)
+                        if start < 0:
+                            break
+                        findings.append(
+                            SimpleNamespace(
+                                start=start,
+                                end=start + len(value),
+                                entity_type="PERSON",
+                            )
+                        )
+                        cursor = start + len(value)
+                return findings
+
+        original_analyzer = pii_vault._analyzer
+        pii_vault._analyzer = lambda: RelationshipAnalyzer()
+        try:
+            text = "Alice reports to Bob. Bob manages Carol."
+            masked = await self.vault.mask_text(text)
+        finally:
+            pii_vault._analyzer = original_analyzer
+
+        person_tokens = re.findall(
+            r"\[PII_PERSON_[A-F0-9]{32}_\d+\]",
+            masked,
+        )
+        self.assertEqual(len(person_tokens), 4)
+        self.assertEqual(len(set(person_tokens)), 3)
+        self.assertEqual(await self.vault.restore_text(masked), text)
+
     async def test_local_recognizer_masks_people_but_not_organization_names(self):
         test_analyzer = self.original_analyzer
         pii_vault._analyzer = test_analyzer
         try:
             answer = await self.vault.mask_text(
-                "John Smith asked about the Platinum account. Employee ID is 42."
+                "John Smith asked about the Platinum account. Employee ID is 42. "
+                "GSTIN 27ABCDE1234F1Z5 belongs to the customer."
             )
             tool_result = await self.vault.mask_text(
                 '{"employee": {"id": 42, "name": "John Smith"}}'
@@ -137,6 +188,7 @@ class PIITokenVaultTests(unittest.IsolatedAsyncioTestCase):
             answer,
             r"Employee ID is \[PII_EMPLOYEE_ID_[A-F0-9]{32}_1\]",
         )
+        self.assertNotIn("27ABCDE1234F1Z5", answer)
         self.assertRegex(tool_result, r'"id": \[PII_[A-Z0-9_]+_1\]')
         self.assertNotIn('"id": 42', tool_result)
         self.assertIn("[REDACTED_PERSON]", history)

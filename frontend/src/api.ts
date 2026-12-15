@@ -1,4 +1,4 @@
-const apiBaseUrl = ('http://localhost:8000')
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000')
   .replace(/\/+$/, '')
 
 export interface ChatResponse {
@@ -7,7 +7,7 @@ export interface ChatResponse {
 }
 
 export interface UploadResponse {
-  document_id: number
+  document_id: string
   filename: string
   status: string
   file_size: number
@@ -31,6 +31,16 @@ export interface ConversationMessage {
 
 export interface ConversationHistory extends ConversationSummary {
   messages: ConversationMessage[]
+}
+
+export interface DocumentSummary {
+  document_id: string
+  filename: string
+  status: string
+  file_size: number
+  total_pages: number
+  gcs_object_name: string | null
+  uploaded_at: string
 }
 
 export interface ManagedUser {
@@ -211,6 +221,28 @@ export async function deleteManagedUser(userId: string, accessToken: string): Pr
     method: 'DELETE',
     headers: { Authorization: `Bearer ${accessToken}` },
   })
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+}
+
+export async function listDocuments(accessToken: string): Promise<DocumentSummary[]> {
+  const response = await fetch(`${apiBaseUrl}/RAG/documents`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+  return (await response.json()) as DocumentSummary[]
+}
+
+export async function deleteDocument(
+  documentId: string,
+  accessToken: string,
+): Promise<void> {
+  const response = await fetch(
+    `${apiBaseUrl}/RAG/documents/${encodeURIComponent(documentId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  )
   if (!response.ok) throw new Error(await getErrorMessage(response))
 }
 
