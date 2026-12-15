@@ -7,6 +7,7 @@ from deepeval.models import OllamaModel
 from deepeval.test_case import LLMTestCase
 from deepeval.metrics import FaithfulnessMetric, AnswerRelevancyMetric
 from rag_security.provider_policy import get_local_ollama_url
+from rag_evaluation.pii_quality import pii_quality_threshold
 
 load_dotenv()
 mongo_client = MongoClient(os.getenv("MONGODB_URL", "mongodb://localhost:27017/"))
@@ -35,13 +36,18 @@ async def evaluate_generation_async  (
             retrieval_context=retrieval_context
         )
 
+        quality_threshold = pii_quality_threshold(
+            query,
+            actual_output,
+            *retrieval_context,
+        )
         faithfulness = FaithfulnessMetric(
-            threshold=0.7,
+            threshold=quality_threshold,
             model=local_judge,
             include_reason=True
         )
         answer_relevancy = AnswerRelevancyMetric(
-            threshold=0.7,
+            threshold=quality_threshold,
             model=local_judge,
             include_reason=True
         )

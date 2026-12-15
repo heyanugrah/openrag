@@ -174,7 +174,7 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | `keycloak/user_admin.py` | Role-protected user-management API backed by a server-side Keycloak service account. |
 | `rag_security/` | Query validation, prompt-injection checks, provider-boundary PII masking, and the short-lived Redis token vault. |
 | `rag_evaluation/` | Background retrieval and answer-quality evaluation plus the standalone hybrid retrieval benchmark. |
-| `deepEval/evaluate_rag.py` | Separate evaluation example/scaffold; it is not called by the API route. |
+| `deepevals/evaluate_rag.py` | Separate evaluation example/scaffold; it is not called by the API route. |
 | `frontend/` | Vue 3 chat and document-library UI, Keycloak integration, and API client. |
 | `monitoring/` | Prometheus scrape configuration and provisioned Grafana dashboard. |
 | `compose.yaml` | Local app and dependency services with persistent data volumes. |
@@ -512,6 +512,9 @@ covers clean PDFs, table text preservation, OCR fallback, blank-page skipping,
 stamp/signature handling, and empty-scan rejection.
 `tests/test_hybrid_retrieval_benchmark.py` covers the benchmark's BM25, reciprocal
 rank fusion, and retrieval metric helpers.
+`tests/test_pii_quality.py` verifies entity-specific and relationship-aware
+evaluation thresholds. PII vault tests also verify that repeated values reuse
+their request token while different people receive distinct tokens.
 
 Run the controlled dense-only versus BM25+dense benchmark with the same chunks,
 queries, reranker setting, and evaluation cutoff:
@@ -524,7 +527,7 @@ Use a sanitized, labeled corpus and compare retrieval/generation scores for
 masked versus unmasked baselines before changing recognizer thresholds; do not
 use live customer data for that comparison.
 
-The separate `deepEval/evaluate_rag.py` file is a draft evaluation example and
+The separate `deepevals/evaluate_rag.py` file is a draft evaluation example and
 is not called by the API. It references application symbols that are not
 defined in that file, so treat it as a scaffold rather than a ready-to-run test.
 
