@@ -52,6 +52,7 @@ type DocumentItem = {
   id: string
   name: string
   size: number
+  file?: File
   uploadedAt: Date
   status: 'uploading' | 'ready' | 'error'
   detail?: string
@@ -222,6 +223,10 @@ function handleComposerInput() {
 }
 
 function openFilePicker() {
+  if (!isAuthenticated.value) {
+    void signIn()
+    return
+  }
   uploadInput.value?.click()
 }
 
@@ -233,42 +238,113 @@ function handleFileSelection(event: Event) {
 
 function handleDrop(event: DragEvent) {
   isDragging.value = false
+  if (!isAuthenticated.value) {
+    void signIn()
+    return
+  }
   if (event.dataTransfer?.files.length) {
     void uploadFiles(Array.from(event.dataTransfer.files))
   }
 }
 
 async function uploadFiles(files: File[]) {
-  const allowedExtensions = ['.txt', '.pdf', '.doc', '.docx']
+  if (!isAuthenticated.value) {
+    void signIn()
+    return
+  }
+
+  let accessToken: string
+  try {
+    accessToken = await getAccessToken()
+  } catch (error) {
+    const detail =
+      error instanceof Error ? error.message : 'Your session has expired. Sign in again.'
+    authError.value = detail
+    authState.value = 'error'
+
+    for (const file of files) {
+      documents.value.unshift({
+        id: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        file,
+        uploadedAt: new Date(),
+        status: 'error',
+        detail,
+      })
+    }
+
+    void signIn()
+    return
+  }
+
+  const allowedExtensions = ['.pdf']
   for (const file of files) {
     const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
     const document: DocumentItem = {
       id: crypto.randomUUID(),
       name: file.name,
       size: file.size,
+      file,
       uploadedAt: new Date(),
       status: 'uploading',
     }
     documents.value.unshift(document)
 
     if (!allowedExtensions.includes(extension)) {
-      document.status = 'error'
-      document.detail = 'Unsupported file type. Choose TXT, PDF, DOC or DOCX.'
+      updateDocument(document.id, {
+        status: 'error',
+        detail: 'Unsupported file type. Choose a PDF file.',
+      })
       continue
     }
 
+    let timeoutId: number | undefined
     try {
-      const result = await uploadDocument(file)
-      document.status = 'ready'
-      document.pages = result.pages_loaded
-      document.chunks = result.chunks_stored
-      document.detail = `${result.pages_loaded} pages · ${result.chunks_stored} searchable sections`
+      const uploadTimeout = new Promise<never>((_, reject) => {
+        timeoutId = window.setTimeout(
+          () => reject(new Error('Upload timed out. Please retry.')),
+          30_000,
+        )
+      })
+      const result = await Promise.race([
+        uploadDocument(file, accessToken),
+        uploadTimeout,
+      ])
+      updateDocument(document.id, {
+        status: 'ready',
+        pages: result.total_pages,
+        detail: `${result.total_pages} ${result.total_pages === 1 ? 'page' : 'pages'} · ${result.status === 'UPLOADED' ? 'Uploaded and queued for indexing' : result.message}`,
+      })
     } catch (error) {
-      document.status = 'error'
-      document.detail =
-        error instanceof Error ? error.message : 'Upload failed. Please try again.'
+      updateDocument(document.id, {
+        status: 'error',
+        detail:
+          error instanceof Error ? error.message : 'Upload failed. Please try again.',
+      })
+    } finally {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId)
     }
   }
+}
+
+function updateDocument(documentId: string, patch: Partial<DocumentItem>) {
+  const document = documents.value.find((item) => item.id === documentId)
+  if (document) Object.assign(document, patch)
+}
+
+function retryDocument(document: DocumentItem) {
+  if (!document.file) {
+    document.detail = 'This file is no longer available. Choose it again.'
+    return
+  }
+  const file = document.file
+  removeDocument(document.id)
+  void uploadFiles([file])
+}
+
+function removeDocument(documentId: string) {
+  documents.value = documents.value.filter((document) => document.id !== documentId)
 }
 
 function formatBytes(bytes: number): string {
@@ -534,7 +610,7 @@ async function signOut() {
             <div v-if="isDragging" class="drop-overlay">
               <Upload :size="23" />
               <strong>Drop documents to add them</strong>
-              <span>PDF, DOC, DOCX or TXT</span>
+              <span>PDF</span>
             </div>
             <div v-if="!isAuthenticated && messages.length > 0" class="composer-signin">
               <LockKeyhole :size="15" /> Sign in to continue this conversation.
@@ -571,7 +647,7 @@ async function signOut() {
               ref="uploadInput"
               class="visually-hidden"
               type="file"
-              accept=".txt,.pdf,.doc,.docx"
+              accept=".pdf,application/pdf"
               multiple
               @change="handleFileSelection"
             />
@@ -593,7 +669,7 @@ async function signOut() {
           <button class="upload-dropzone" @click="openFilePicker">
             <span class="upload-icon"><Upload :size="18" /></span>
             <strong>Add your documents</strong>
-            <span>PDF, DOC, DOCX or TXT</span>
+            <span>PDF</span>
             <span class="upload-button-label"><Plus :size="14" /> Browse files</span>
           </button>
 
@@ -612,7 +688,12 @@ async function signOut() {
               </div>
               <span v-if="document.status === 'ready'" class="source-check"><Check :size="13" /></span>
               <span v-else-if="document.status === 'uploading'" class="source-spinner"></span>
-              <X v-else :size="15" class="source-error-icon" />
+              <span v-else class="source-actions">
+                <button type="button" aria-label="Retry failed upload" title="Retry" @click.stop="retryDocument(document)">Retry</button>
+                <button type="button" aria-label="Remove failed document" title="Remove" @click.stop="removeDocument(document.id)">
+                  <X :size="13" />
+                </button>
+              </span>
             </article>
           </div>
           <div v-else class="empty-sources">
@@ -656,7 +737,7 @@ async function signOut() {
             <span class="large-upload-icon"><Upload :size="22" /></span>
             <strong>Drop your documents here</strong>
             <span>or <button @click.stop="openFilePicker">browse files</button> from your computer</span>
-            <small>Supported formats: PDF, DOC, DOCX and TXT</small>
+            <small>Supported format: PDF</small>
           </div>
 
           <div class="documents-table-heading">
@@ -679,7 +760,12 @@ async function signOut() {
               </div>
               <span v-if="document.status === 'ready'" class="document-status status-ready"><CheckCircle2 :size="15" /> Searchable</span>
               <span v-else-if="document.status === 'uploading'" class="document-status status-uploading"><span class="source-spinner"></span> Processing</span>
-              <span v-else class="document-status status-error"><X :size="14" /> Failed</span>
+              <span v-else class="document-actions">
+                <button type="button" class="document-retry" @click="retryDocument(document)">Retry</button>
+                <button type="button" class="document-remove" aria-label="Remove failed document" @click="removeDocument(document.id)">
+                  <X :size="14" /> Remove
+                </button>
+              </span>
             </article>
           </div>
           <div v-else class="documents-empty">
@@ -691,7 +777,7 @@ async function signOut() {
 
           <div class="knowledge-footnote">
             <ShieldCheck :size="15" />
-            <span>Only TXT, PDF, DOC and DOCX files are supported. Uploads are processed by your OpenRAG service.</span>
+            <span>Only PDF files are supported. Uploads are processed by your OpenRAG service.</span>
           </div>
         </div>
       </section>

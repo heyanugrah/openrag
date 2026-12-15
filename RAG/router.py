@@ -4,12 +4,12 @@ import os
 from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter, Request,Depends
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
-from rag.load_document import DocumentExtractionError, load_files
+from rag.load_document import DocumentExtractionError
 # from qdrantDb.qdrant_store import add_to_qdrant
 # from rag.chunker import chunk_documents
 from rag.upload_paths import UploadFilenameError, safe_upload_path
 from rag.conversation_store import (get_conversation,list_conversations,register_conversation,)
-from rag.models import ChatRequest, ConversationDetail, ConversationSummary
+from rag.model.models import ChatRequest, ConversationDetail, ConversationSummary
 from dotenv import load_dotenv
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -39,7 +39,14 @@ limiter = Limiter(key_func=get_remote_address,default_limits=["50/hour"])
 @router.post("/upload")
 @limiter.limit("15/minute")  # Limit each IP to 5 requests per minute
 @traceable(name="document_upload")
-async def upload_file(request: Request, file : UploadFile = File(...)):
+async def upload_file(
+    request: Request,
+    file: UploadFile = File(...),
+    token_payload: dict = Depends(verify_keycloak_token),
+):
+    user_id = token_payload.get("sub")
+    if not isinstance(user_id, str) or not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
 
     try:
         file_path = safe_upload_path(UPLOAD_DIR, file.filename)
@@ -75,6 +82,10 @@ async def upload_file(request: Request, file : UploadFile = File(...)):
         if os.path.exists(file_path):
             os.remove(file_path)
         raise HTTPException(status_code=422, detail=str(e))
+    except HTTPException:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise
     except Exception as e:
 
         if os.path.exists(file_path):
