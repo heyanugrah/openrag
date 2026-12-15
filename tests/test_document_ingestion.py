@@ -31,6 +31,16 @@ class DocumentIngestionTests(unittest.TestCase):
         Image.new("RGB", (100, 100), "white").save(image_buffer, format="PNG")
         page.insert_image(page.rect, stream=image_buffer.getvalue())
 
+    def _insert_stamp_page(self, document):
+        page = document.new_page()
+        image_buffer = io.BytesIO()
+        stamp = Image.new("RGB", (200, 80), "white")
+        stamp_draw = ImageDraw.Draw(stamp)
+        stamp_draw.rectangle((10, 10, 190, 70), outline="black", width=3)
+        stamp_draw.text((42, 28), "APPROVED", fill="black")
+        stamp.save(image_buffer, format="PNG")
+        page.insert_image(pymupdf.Rect(72, 72, 272, 152), stream=image_buffer.getvalue())
+
     def test_extracts_clean_pdf_text_and_chunks_without_losing_content(self):
         path = self._create_pdf(
             "clean.pdf",
@@ -113,6 +123,32 @@ class DocumentIngestionTests(unittest.TestCase):
                 for message in captured.output
             )
         )
+
+    def test_blank_stamp_and_normal_pages_are_classified_independently(self):
+        path = os.path.join(self.temp_dir.name, "three_page_classification.pdf")
+        document = pymupdf.open()
+
+        normal_page = document.new_page()
+        normal_page.insert_text((72, 72), "Normal text page")
+
+        self._insert_stamp_page(document)
+        document.new_page()
+
+        document.save(path)
+        document.close()
+
+        with patch(
+            "rag.load_document._ocr_page",
+            side_effect=["APPROVED", ""],
+        ):
+            documents = load_files(path)
+
+        self.assertEqual(len(documents), 2)
+        self.assertEqual(documents[0].page_content, "Normal text page")
+        self.assertIn("APPROVED", documents[1].page_content)
+        self.assertEqual(documents[0].metadata["document_page_count"], 3)
+        self.assertEqual(documents[0].metadata["blank_skipped_count"], 1)
+        self.assertEqual(documents[1].metadata["blank_skipped_count"], 1)
 
     def test_rejects_pdf_when_all_pages_are_structurally_blank(self):
         path = self._create_pdf("blank.pdf")
