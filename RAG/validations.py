@@ -2,7 +2,7 @@ import hashlib
 import uuid
 import fitz
 from pathlib import Path
-from sqlite3 import IntegrityError
+from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 from database import Base, SessionLocal, engine
 from gcp.gcs_storage import upload_to_gcs, delete_from_gcs
@@ -56,7 +56,7 @@ SIGNATURES = {
     ".tif": b"II*\x00",
 }
 
-async def upload_validation(file):
+async def upload_validation(file, owner_user_id: str = ""):
 
     db = None
     gcs_uploaded = False
@@ -145,7 +145,10 @@ async def upload_validation(file):
         # Check duplicate document in PostgreSQL
         existing_document = (
             db.query(DocumentModel)
-            .filter(DocumentModel.checksum == checksum)
+            .filter(
+                DocumentModel.owner_user_id == owner_user_id,
+                DocumentModel.checksum == checksum,
+            )
             .first()
         )
 
@@ -221,6 +224,7 @@ async def upload_validation(file):
         # Save document metadata in MySQL
         new_document = DocumentModel(
             document_id=document_id,
+            owner_user_id=owner_user_id,
             file_path=gcs_object_name,
             gcs_object_name=gcs_object_name,
             checksum=checksum,
@@ -239,13 +243,25 @@ async def upload_validation(file):
             db_committed = True
 
             # Trigger Celery after successful upload and DB commit
-            task = chunking_task.delay(
-                document_id=document_id,
-                gcs_object_name=gcs_object_name
-            )
-
-            print("Task submitted successfully!")
-            print("Task ID:", task.id)
+            try:
+                task = chunking_task.delay(
+                    document_id=document_id,
+                    gcs_object_name=gcs_object_name
+                )
+                print("Task submitted successfully!")
+                print("Task ID:", task.id)
+            except Exception as exc:
+                db.delete(new_document)
+                db.commit()
+                db_committed = True
+                try:
+                    delete_from_gcs(gcs_object_name)
+                except Exception:
+                    pass
+                raise HTTPException(
+                    status_code=503,
+                    detail="Document stored but indexing could not be queued. Please retry.",
+                ) from exc
 
         except IntegrityError as exc:
             db.rollback()

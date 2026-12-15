@@ -27,6 +27,7 @@ _PII_ENTITIES = {
     "EMPLOYEE_ID",
     "IDENTIFIER",
     "CVV",
+    "GSTIN",
 }
 
 class PIIVaultError(RuntimeError):
@@ -64,6 +65,18 @@ def _analyzer() -> AnalyzerEngine:
                     name="pan",
                     regex=r"\b[A-Z]{5}\d{4}[A-Z]\b",
                     score=0.9,
+                )
+            ],
+        )
+    )
+    analyzer.registry.add_recognizer(
+        PatternRecognizer(
+            supported_entity="GSTIN",
+            patterns=[
+                Pattern(
+                    name="gstin",
+                    regex=r"(?i)\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]\b",
+                    score=0.95,
                 )
             ],
         )
