@@ -9,7 +9,6 @@ from deepeval.metrics import FaithfulnessMetric, AnswerRelevancyMetric
 from rag_security.provider_policy import get_local_ollama_url
 
 load_dotenv()
-
 mongo_client = MongoClient(os.getenv("MONGODB_URL", "mongodb://localhost:27017/"))
 generation_eval_collection = mongo_client["openrag"]["generation_evaluations"]
 

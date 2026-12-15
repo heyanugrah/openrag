@@ -1,4 +1,4 @@
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000')
+const apiBaseUrl = ('http://localhost:8000')
   .replace(/\/+$/, '')
 
 export interface ChatResponse {
@@ -7,9 +7,14 @@ export interface ChatResponse {
 }
 
 export interface UploadResponse {
+  document_id: number
+  filename: string
+  status: string
+  file_size: number
+  total_pages: number
+  checksum: string
+  gcs_object_name: string
   message: string
-  pages_loaded: number
-  chunks_stored: number
 }
 
 export interface ConversationSummary {
@@ -59,6 +64,13 @@ async function getErrorMessage(response: Response): Promise<string> {
     if (typeof body === 'object' && body !== null && 'detail' in body) {
       const { detail: responseDetail } = body
       if (typeof responseDetail === 'string') detail = responseDetail
+      else if (
+        typeof responseDetail === 'object' &&
+        responseDetail !== null &&
+        'message' in responseDetail
+      ) {
+        detail = String(responseDetail.message)
+      }
       else if (Array.isArray(responseDetail)) {
         detail = responseDetail
           .map((item) =>
@@ -77,6 +89,9 @@ async function getErrorMessage(response: Response): Promise<string> {
 
   if (response.status === 429) {
     return 'You have reached the request limit. Please wait a minute and try again.'
+  }
+  if (response.status === 409) {
+    return 'This document is already in your knowledge base.'
   }
   if (response.status === 401) {
     return 'Your session has expired. Sign in again to continue.'
@@ -199,15 +214,34 @@ export async function deleteManagedUser(userId: string, accessToken: string): Pr
   if (!response.ok) throw new Error(await getErrorMessage(response))
 }
 
-export async function uploadDocument(file: File): Promise<UploadResponse> {
+export async function uploadDocument(file: File, accessToken: string): Promise<UploadResponse> {
   const formData = new FormData()
   formData.append('file', file)
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 120_000)
 
-  const response = await fetch(`${apiBaseUrl}/RAG/upload`, {
-    method: 'POST',
-    body: formData,
-  })
+  try {
+    const response = await fetch(`${apiBaseUrl}/RAG/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: formData,
+      signal: controller.signal,
+    })
 
-  if (!response.ok) throw new Error(await getErrorMessage(response))
-  return (await response.json()) as UploadResponse
+    if (!response.ok) {
+      throw new Error(await getErrorMessage(response))
+    }
+
+    return (await response.json()) as UploadResponse
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('Upload timed out. Please retry.')
+    }
+    if (error instanceof TypeError) {
+      throw new Error('Could not connect to the document service. Please try again.')
+    }
+    throw error
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
 }
