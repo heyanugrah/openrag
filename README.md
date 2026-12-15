@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/openrag-icon.svg" alt="OpenRAG fox logo" width="104" height="104" />
+  <img src="assets/openrag-icon.svg" alt="OpenRAG application icon" width="104" height="104" />
   <h1>OpenRAG</h1>
   <p><strong>A document-grounded assistant built with RAG, tools, and observability.</strong></p>
 </div>
