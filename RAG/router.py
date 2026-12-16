@@ -54,8 +54,13 @@ async def upload_file(
     token_payload: dict = Depends(verify_keycloak_token),
 ):
     user_id = token_payload.get("sub")
+    tenant_id = token_payload.get("tenant_id")
+
     if not isinstance(user_id, str) or not user_id:
         raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
+
+    if not isinstance(tenant_id, str) or not tenant_id:
+        raise HTTPException(status_code=401, detail="Authenticated tenant ID is missing.")
 
     try:
         file_path = safe_upload_path(UPLOAD_DIR, file.filename)
@@ -71,7 +76,7 @@ async def upload_file(
 
     try:
         await file.seek(0)
-        response = await upload_validation(file, user_id)
+        response = await upload_validation(file, user_id,tenant_id)
 
         # docs = load_files(file_path)
         # chunks = chunk_documents(docs)
