@@ -144,12 +144,11 @@ def list_documents(
 
 @router.delete("/documents/{document_id}", status_code=204)
 @limiter.limit("30/minute")
-def delete_document(
-    document_id: str,
-    request: Request,
-    token_payload: dict = Depends(verify_keycloak_token),
-):
+def delete_document(document_id: str,request: Request,token_payload: dict = Depends(verify_keycloak_token)):
+
     user_id = token_payload.get("sub")
+    tenant_id = token_payload.get("tenant_id")
+
     if not isinstance(user_id, str) or not user_id:
         raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
 
@@ -169,7 +168,8 @@ def delete_document(
         try:
             if record.gcs_object_name:
                 delete_from_gcs(record.gcs_object_name)
-            delete_document_from_qdrant(document_id)
+
+            delete_document_from_qdrant(document_id = document_id, tenant_id=tenant_id,user_id=user_id)
         except Exception as exc:
             raise HTTPException(
                 status_code=502,

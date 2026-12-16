@@ -28,7 +28,7 @@ def _update_document_status(document_id: str, status: str) -> None:
     retry_backoff_max=300,
     retry_kwargs={"max_retries": 3},
 )
-def chunking_task(self, document_id, gcs_object_name,tenant_id):
+def chunking_task(self, document_id, gcs_object_name,tenant_id,user_id):
 
     print("CELERY TASK RECEIVED!")
     print("Document ID:", document_id)
@@ -48,7 +48,8 @@ def chunking_task(self, document_id, gcs_object_name,tenant_id):
             chunks,
             document_id=document_id,
             gcs_object_name=gcs_object_name,
-            tenant_id=tenant_id
+            tenant_id=tenant_id,
+            user_id=user_id
         )
         _update_document_status(document_id, "INDEXED")
         return "BRINE LAKES Celery is working!"
