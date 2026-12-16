@@ -20,12 +20,14 @@ def _update_document_status(document_id: str, status: str) -> None:
     finally:
         db.close()
 
+
+#retry 1,2,4 seconds
 @celery_app.task(
-    name="tasks.ingestion_tasks.chunking_task",
+    name="chunking_task",
     bind=True,
-    autoretry_for=(RuntimeError,),
+    autoretry_for=(RuntimeError,ConnectionError,TimeoutError),
     retry_backoff=True,
-    retry_backoff_max=300,
+    retry_backoff_max=300, #300 seconds (5 mins)
     retry_kwargs={"max_retries": 3},
 )
 def chunking_task(self, document_id, gcs_object_name,tenant_id,user_id):
@@ -61,3 +63,51 @@ def chunking_task(self, document_id, gcs_object_name,tenant_id,user_id):
     finally:
         if file_path and os.path.exists(file_path):
             os.remove(file_path)
+
+#
+# #manual retry userdefined time
+# @celery_app.task(
+#     name="chunking_task",
+#     bind=True,
+#     max_retries=3,
+# )
+# def chunking_task(self, document_id, gcs_object_name,tenant_id,user_id):
+#
+#     try:
+#         print("CELERY TASK RECEIVED!")
+#         print("Document ID:", document_id)
+#         print("GCS Object:", gcs_object_name)
+#         file_path = None
+#
+#         try:
+#             _update_document_status(document_id, "PROCESSING")
+#             file_path = download_from_gcs(
+#                 gcs_object_name,
+#                 f"temp/{document_id}.pdf"
+#             )
+#             docs = load_files(file_path)
+#             chunks = chunk_documents(docs)
+#
+#             add_to_qdrant(
+#                 chunks,
+#                 document_id=document_id,
+#                 gcs_object_name=gcs_object_name,
+#                 tenant_id=tenant_id,
+#                 user_id=user_id
+#             )
+#             _update_document_status(document_id, "INDEXED")
+#             return "BRINE LAKES Celery is working!"
+#
+#     except (RuntimeError, ConnectionError, TimeoutError) as exc:
+#
+#         retry_delays = [60, 180, 240]
+#
+#         if self.request.retries < len(retry_delays):
+#             delay = retry_delays[self.request.retries]
+#
+#             raise self.retry(
+#                 exc=exc,
+#                 countdown=delay,
+#             )
+#
+#         raise
