@@ -31,6 +31,7 @@ class QdrantStoreTests(unittest.TestCase):
                 [chunk],
                 document_id="document-1",
                 gcs_object_name="documents/document-1.pdf",
+                tenant_id="tenant-1",
             )
 
         mock_client.create_collection.assert_not_called()
