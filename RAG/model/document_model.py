@@ -20,7 +20,6 @@ class DocumentModel(Base):
             name="ck_documents_total_pages"
         ),
     )
-
     document_id = Column(String(36), primary_key=True)
     owner_user_id = Column(String(255), nullable=False, default="")
     filename = Column(String(255), nullable=False)
