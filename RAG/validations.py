@@ -56,7 +56,7 @@ SIGNATURES = {
     ".tif": b"II*\x00",
 }
 
-async def upload_validation(file, owner_user_id: str = ""):
+async def upload_validation(file, owner_user_id: str = "",tenant_id:str ="" ):
 
     db = None
     gcs_uploaded = False
@@ -246,11 +246,14 @@ async def upload_validation(file, owner_user_id: str = ""):
             try:
                 task = chunking_task.delay(
                     document_id=document_id,
-                    gcs_object_name=gcs_object_name
+                    gcs_object_name=gcs_object_name,
+                    tenant_id=tenant_id
                 )
                 print("Task submitted successfully!")
                 print("Task ID:", task.id)
             except Exception as exc:
+                db.rollback()
+
                 db.delete(new_document)
                 db.commit()
                 db_committed = True

@@ -7,16 +7,27 @@ from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_
 
 load_dotenv()
 
-def add_to_qdrant(chunks, document_id=None, gcs_object_name=None):
+def add_to_qdrant(chunks, document_id=None, gcs_object_name=None,tenant_id=None):
+
+    if not tenant_id:
+        raise ValueError("tenant_id is required")
+
+    if not document_id:
+        raise ValueError("document_id is required")
+
+    if not gcs_object_name:
+        raise ValueError("gcs_object_name is required")
+
     embeddings = OllamaEmbeddings(
-        model="nomic-embed-text",
+        #model="nomic-embed-text",
+        model="bge-m3",
         base_url=get_local_ollama_url(),
     )
 
     collection_name = os.getenv("COLLECTION_NAME", "knowledge_base")
     client = QdrantClient(
         url=get_local_qdrant_url(),
-        check_compatibility=False,
+        check_compatibility=True,
     )
 
     collections = client.get_collections().collections
@@ -24,7 +35,7 @@ def add_to_qdrant(chunks, document_id=None, gcs_object_name=None):
         client.create_collection(
             collection_name=collection_name,
             vectors_config=models.VectorParams(
-                size=768,
+                size=1024,
                 distance=models.Distance.COSINE,
             ),
         )
@@ -32,7 +43,7 @@ def add_to_qdrant(chunks, document_id=None, gcs_object_name=None):
     vectors = embeddings.embed_documents(
         [chunk.page_content for chunk in chunks]
     )
-    if not vectors or any(len(vector) != 768 for vector in vectors):
+    if not vectors or any(len(vector) != 1024 for vector in vectors):
         raise RuntimeError("Embedding model returned vectors with an invalid dimension.")
 
     points = []
@@ -42,10 +53,12 @@ def add_to_qdrant(chunks, document_id=None, gcs_object_name=None):
             metadata["document_id"] = document_id
         if gcs_object_name:
             metadata["gcs_object_name"] = gcs_object_name
+        if tenant_id:
+            metadata["tenant_id"] = tenant_id
 
         point_id = str(uuid.uuid5(
             uuid.NAMESPACE_URL,
-            f"{document_id or 'document'}:{index}",
+            f"{tenant_id}:{document_id or 'document'}:{index}",
         ))
         points.append(models.PointStruct(
             id=point_id,
