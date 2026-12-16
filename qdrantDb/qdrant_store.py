@@ -92,7 +92,6 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None,us
         zip(chunks, vectors)
     ):
         metadata = dict(chunk.metadata)
-
         metadata.update({
             "document_id": document_id,
             "gcs_object_name": gcs_object_name,
@@ -125,7 +124,6 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None,us
         points=points,
         wait=True,
     )
-
     return len(points)
 
 
