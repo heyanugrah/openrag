@@ -82,11 +82,8 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None, u
         )
 
     # Create payload indexes
-    for field in [
-        "metadata.tenant_id",
-        "metadata.document_id",
-        "metadata.user_id",
-    ]:
+    for field in ["metadata.tenant_id","metadata.document_id","metadata.user_id"]:
+
         client.create_payload_index(
             collection_name=collection_name,
             field_name=field,
@@ -111,7 +108,6 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None, u
     for index, chunk in enumerate(chunks):
 
         metadata = dict(chunk.metadata)
-
         metadata.update({
             "document_id": document_id,
             "gcs_object_name": gcs_object_name,
