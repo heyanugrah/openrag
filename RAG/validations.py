@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from database import Base, SessionLocal, engine
 from gcp.gcs_storage import upload_to_gcs, delete_from_gcs
 from rag.model.document_model import DocumentModel
-from tasks.ingestion_tasks import chunking_task
+from tasks.chunking import chunking_task
 
 Base.metadata.create_all(engine)
 

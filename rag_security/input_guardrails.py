@@ -33,6 +33,12 @@ def check_control_characters(query: str) -> None:
     or introduce unexpected characters into prompts.
 
     Normal whitespace characters such as newline and tab are allowed.
+    Control Character ("Cc" stands for Other, Control).
+
+    These are invisible system characters—like a null byte (\x00),
+    backspace (\x08), or escape (\x1b)—that humans don't type in a normal question.
+    Control Character(Cc)
+
     """
 
     for char in query:
@@ -93,7 +99,7 @@ def validate_user_query(query: str) -> str:
 
     # Step 3: Reject empty queries.
     if not query:
-        raise ValueError("Query cannot be empty.")
+        raise ValueError("Query cannot be empty after normalization.")
 
     # Step 4: Check maximum query length.
     if len(query) > MAX_QUERY_LENGTH:

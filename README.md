@@ -163,7 +163,7 @@ latency; LangSmith helps inspect individual AI runs and their steps.
 | `RAG/standarragretrieval.py` | Standalone standard-RAG example; not the active API chat path. |
 | `qdrantDb/qdrant_store.py` | Embeds and writes uploaded chunks to Qdrant. |
 | `rabbit/celery_app.py` | Configures the RabbitMQ-backed Celery application. |
-| `tasks/ingestion_tasks.py` | Downloads uploaded PDFs from GCS and performs asynchronous extraction, chunking, and Qdrant indexing. |
+| `tasks/chunking.py` | Downloads uploaded PDFs from GCS and performs asynchronous extraction, chunking, and Qdrant indexing. |
 | `agent/agent.py` | Active LangChain agent setup, Portkey model configuration, and MongoDB checkpointer. |
 | `agent/agent_old.py` | Older Ollama/Redis-cache agent implementation; not imported by the active router. |
 | `mongoDb/mongo_connect.py` | MongoDB client and LangGraph checkpoint saver. |
