@@ -1,53 +1,79 @@
-qdrant-client
-langchain-qdrant
-langchain-text-splitters
-python-dotenv
-docx2txt
-langchain-community
-langchain_gemini
-langchain-google-genai
+# ==========================================
+# OpenRAG - Python Dependencies
+# ==========================================
+
+# LangChain Core
 langchain
+langchain-core
+langchain-classic
+langchain-community
+langchain-text-splitters
+langchain-qdrant
+langchain-ollama
+langchain-openai
+langchain-google-genai
+langchain-huggingface
+
+# LangGraph
+langgraph
+langgraph-checkpoint-mongodb
+
+# Vector Databases and Embeddings
+qdrant-client
+chromadb
+fastembed
+sentence-transformers
+transformers
+
+# RAG Reranking
+# BGE CrossEncoder reranker
+# FlashRank retained if needed for comparison
+flashrank
+
+# API and Backend
 fastapi
 uvicorn
 python-multipart
-pypdf
-langchain-ollama
-langchain-core
-langchain-classic
-langchain_huggingface
 pydantic
 pydantic-settings
-sentence-transformers
-redis
-cryptography
-presidio-analyzer
-spacy>=3.8,<3.9
+httpx
+anyio
+
+# Document Processing
+pypdf
 pymupdf>=1.24
+docx2txt
 pytesseract
 Pillow
-portkey-ai
-langchain-openai
-langgraph-checkpoint-mongodb
-pymongo
-chromadb
-flashrank
-mcp
-anyio
+
+# Database and Storage
 sqlalchemy
 pymysql
+pymongo
+redis
 google-cloud-storage
-slowapi #ratelimiting
-langchain-openai
-instructor
-deepeval #llm evaluation
-PyJWT[crypto]
-httpx
-guardrails-ai #rag secuirty
-langsmith
-prometheus-fastapi-instrumentator
+
+# Async Task Processing
 celery[amqp]
 celery-types
-fastembed
-transformers
-sentence-transformers
-langchain-community
+
+# Security and Privacy
+cryptography
+PyJWT[crypto]
+presidio-analyzer
+spacy>=3.8,<3.9
+portkey-ai
+guardrails-ai
+slowapi
+
+# LLM Evaluation and Observability
+deepeval
+langsmith
+prometheus-fastapi-instrumentator
+
+# MCP
+mcp
+
+# Configuration
+python-dotenv
+instructor
