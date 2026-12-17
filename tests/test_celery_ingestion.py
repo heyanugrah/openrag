@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from rabbit.celery_app import celery_app
-from tasks.ingestion_tasks import chunking_task
+from tasks.chunking import chunking_task
 
 class CeleryIngestionTests(unittest.TestCase):
     def setUp(self):
@@ -26,22 +26,22 @@ class CeleryIngestionTests(unittest.TestCase):
 
         with (
             patch(
-                "tasks.ingestion_tasks.download_from_gcs",
+                "tasks.chunking.py.download_from_gcs",
                 return_value=self.downloaded_file,
             ) as download,
             patch(
-                "tasks.ingestion_tasks.load_files",
+                "tasks.chunking.py.load_files",
                 return_value=fake_documents,
             ) as load_files,
             patch(
-                "tasks.ingestion_tasks.chunk_documents",
+                "tasks.chunking.py.chunk_documents",
                 return_value=fake_chunks,
             ) as chunk_documents,
             patch(
-                "tasks.ingestion_tasks.add_to_qdrant"
+                "tasks.chunking.py.add_to_qdrant"
             ) as add_to_qdrant,
             patch(
-                "tasks.ingestion_tasks._update_document_status"
+                "tasks.chunking.py._update_document_status"
             ) as update_status,
         ):
             result = chunking_task.run(
@@ -70,21 +70,21 @@ class CeleryIngestionTests(unittest.TestCase):
     def test_task_removes_download_when_extraction_fails(self):
         with (
             patch(
-                "tasks.ingestion_tasks.download_from_gcs",
+                "tasks.chunking.py.download_from_gcs",
                 return_value=self.downloaded_file,
             ),
             patch(
-                "tasks.ingestion_tasks.load_files",
+                "tasks.chunking.py.load_files",
                 side_effect=RuntimeError("OCR failed"),
             ),
             patch(
-                "tasks.ingestion_tasks.chunk_documents"
+                "tasks.chunking.py.chunk_documents"
             ) as chunk_documents,
             patch(
-                "tasks.ingestion_tasks.add_to_qdrant"
+                "tasks.chunking.py.add_to_qdrant"
             ) as add_to_qdrant,
             patch(
-                "tasks.ingestion_tasks._update_document_status"
+                "tasks.chunking.py._update_document_status"
             ) as update_status,
         ):
             with self.assertRaisesRegex(RuntimeError, "OCR failed"):
@@ -104,23 +104,23 @@ class CeleryIngestionTests(unittest.TestCase):
 
         with (
             patch(
-                "tasks.ingestion_tasks.download_from_gcs",
+                "tasks.chunking.py.download_from_gcs",
                 return_value=self.downloaded_file,
             ),
             patch(
-                "tasks.ingestion_tasks.load_files",
+                "tasks.chunking.py.load_files",
                 return_value=fake_documents,
             ),
             patch(
-                "tasks.ingestion_tasks.chunk_documents",
+                "tasks.chunking.py.chunk_documents",
                 return_value=fake_chunks,
             ),
             patch(
-                "tasks.ingestion_tasks.add_to_qdrant",
+                "tasks.chunking.py.add_to_qdrant",
                 side_effect=RuntimeError("Qdrant unavailable"),
             ),
             patch(
-                "tasks.ingestion_tasks._update_document_status"
+                "tasks.chunking.py._update_document_status"
             ) as update_status,
         ):
             with self.assertRaisesRegex(RuntimeError, "Qdrant unavailable"):
@@ -135,14 +135,14 @@ class CeleryIngestionTests(unittest.TestCase):
     def test_task_failure_is_propagated_to_celery(self):
         with (
             patch(
-                "tasks.ingestion_tasks.download_from_gcs",
+                "tasks.chunking.py.download_from_gcs",
                 side_effect=RuntimeError("GCS download failed"),
             ),
             patch(
-                "tasks.ingestion_tasks.load_files"
+                "tasks.chunking.py.load_files"
             ) as load_files,
             patch(
-                "tasks.ingestion_tasks._update_document_status"
+                "tasks.chunking.py._update_document_status"
             ) as update_status,
         ):
             with self.assertRaisesRegex(RuntimeError, "GCS download failed"):

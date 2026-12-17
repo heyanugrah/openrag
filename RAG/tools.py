@@ -2,43 +2,87 @@ import os
 from dotenv import load_dotenv
 from langchain_classic.retrievers import ContextualCompressionRetriever
 from langchain_ollama import OllamaEmbeddings
-from langchain_qdrant import QdrantVectorStore
+from langchain_qdrant import QdrantVectorStore, FastEmbedSparse, RetrievalMode
 from qdrant_client import QdrantClient
 from langchain_core.tools import create_retriever_tool
-from langchain_community.document_compressors import FlashrankRerank
+#from langchain_community.document_compressors import FlashrankRerank
 from mcp_tools.mcp_client import load_mcp_tools
 from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
+from langchain_community.cross_encoders import HuggingFaceCrossEncoder
+from langchain_classic.retrievers.document_compressors import CrossEncoderReranker
+
 
 load_dotenv()
 
+# Initialize BGE reranker
+reranker_model = HuggingFaceCrossEncoder(
+    model_name="BAAI/bge-reranker-v2-m3",
+    model_kwargs={"device": "cpu"}
+)
+
 def _get_retriever_tool():
+
     print("retriever tool called")
+
     """Internal function to build the Qdrant retriever tool."""
+
+    # Initialize Dense embedding model
     embeddings = OllamaEmbeddings(
-        model="nomic-embed-text",
+        model="bge-m3",
         base_url=get_local_ollama_url()
     )
 
-    client = QdrantClient(url=get_local_qdrant_url())
-    vector_db = QdrantVectorStore(
-        client=client,
-        collection_name=os.getenv("COLLECTION_NAME", "knowledge_base"),
-        embedding=embeddings
+    # Initialize sparse embedding model
+    sparse_embeddings = FastEmbedSparse(
+        model_name="Qdrant/bm25"
     )
 
-    # 3. Base retriever fetches a broad set of 15 chunks
-    retriever = vector_db.as_retriever(search_kwargs={"k": 15})
+    client = QdrantClient(url=get_local_qdrant_url())
 
-    # 4. Initialize FlashRank compressor to select the best 4
-    compressor = FlashrankRerank(
-        model="ms-marco-MiniLM-L-12-v2",
+    # Get collection name
+    collection_name = os.getenv(
+        "COLLECTION_NAME",
+        "knowledge_base",
+    )
+
+    vector_db = QdrantVectorStore(
+        client=client,
+        collection_name=collection_name,
+        embedding=embeddings,
+        sparse_embedding=sparse_embeddings,
+        retrieval_mode=RetrievalMode.HYBRID,
+        vector_name="dense",
+        sparse_vector_name="sparse",
+    )
+
+    # Retrieve top 20 candidates
+    base_retriever = vector_db.as_retriever(
+        search_kwargs={"k": 20}
+    )
+
+    # # Initialize FlashRank reranker
+    # compressor = FlashrankRerank(
+    #     model="ms-marco-MiniLM-L-12-v2",
+    #     top_n=4,
+    # )
+
+    # # Apply reranking
+    # compression_retriever = ContextualCompressionRetriever(
+    #     base_compressor=compressor,
+    #     base_retriever=retriever,
+    # )
+
+    # Apply reranking
+    compressor = CrossEncoderReranker(
+        model=reranker_model,
         top_n=4
     )
 
-    # 5. Wrap them in a ContextualCompressionRetriever
+    #ContextualCompressionRetriever connects your Qdrant retriever and BGE reranker into one retrieval pipeline.
+    #Its purpose is to retrieve documents first and then filter/reorder them using the reranker.
     compression_retriever = ContextualCompressionRetriever(
-        base_compressor=compressor,
-        base_retriever=retriever
+        base_retriever=base_retriever,
+        base_compressor=compressor
     )
 
     return create_retriever_tool(
@@ -54,7 +98,6 @@ def _get_retriever_tool():
 # --- Master Tool List ---
 async def get_all_tools():
     """Returns a list of all active tools to pass to the LangGraph agent."""
-
     return [
         _get_retriever_tool(),
         *(await load_mcp_tools()),

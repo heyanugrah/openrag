@@ -225,21 +225,30 @@ async def chat(
 
         username = token_payload.get("preferred_username")
         user_id = token_payload.get("sub")
+        tenant_id = token_payload.get("tenant_id")
+
         if not isinstance(user_id, str) or not user_id:
             raise HTTPException(
                 status_code=401,
                 detail="Authenticated user ID is missing.",
             )
 
+        if not isinstance(tenant_id, str) or not tenant_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Authenticated tenant ID is missing.",
+            )
+
         # ==========================================
         # STEP 2: INPUT GUARDRAILS
         # ==========================================
 
-        # Validate the incoming query before sending
+        # Basic Validate the incoming query before sending
         # it to the LangGraph agent.
         validated_query = validate_user_query(
             chat_request.query
         )
+
         vault = PIITokenVault(user_id, chat_request.thread_id)
         masked_query = await vault.mask_text(validated_query)
 
@@ -295,14 +304,14 @@ async def chat(
         # STEP 6: EXTRACT RETRIEVAL CONTEXT
         # ==========================================
 
-        retrieval_context = [
+        al_context = [
             str(m.content)
             for m in messages
             if isinstance(m, ToolMessage)
         ]
 
         # ==========================================
-        # STEP 7: BACKGROUND RETRIEVAL EVALUATION
+        # STEP 7: BACKGROUND AL EVALUATION
         # ==========================================
 
         background_tasks.add_task(

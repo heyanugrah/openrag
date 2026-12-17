@@ -1,13 +1,26 @@
+
 import os
 import uuid
 from dotenv import load_dotenv
 from langchain_ollama import OllamaEmbeddings
+from langchain_core.documents import Document
+from langchain_qdrant import (
+    QdrantVectorStore,
+    FastEmbedSparse,
+    RetrievalMode,
+)
 from qdrant_client import QdrantClient, models
-from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
+from rag_security.provider_policy import (
+    get_local_ollama_url,
+    get_local_qdrant_url,
+)
+from langchain_community.cross_encoders import HuggingFaceCrossEncoder
+from langchain_classic.retrievers.document_compressors import CrossEncoderReranker
 
 load_dotenv()
 
-def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None,user_id=None):
+
+def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None, user_id=None):
 
     # Validate required inputs
     if not tenant_id:
@@ -25,19 +38,24 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None,us
     if not chunks:
         raise ValueError("No chunks provided for indexing.")
 
-    # Initialize embedding model
+    # Initialize dense embedding model
     embeddings = OllamaEmbeddings(
-        # model="nomic-embed-text",
         model="bge-m3",
         base_url=get_local_ollama_url(),
     )
 
-    # Initialize Qdrant
+    # Initialize sparse embedding model
+    sparse_embeddings = FastEmbedSparse(
+        model_name="Qdrant/bm25"
+    )
+
+    # Initialize Qdrant collection name
     collection_name = os.getenv(
         "COLLECTION_NAME",
         "knowledge_base",
     )
 
+    # Initialize Qdrant client
     client = QdrantClient(
         url=get_local_qdrant_url(),
         check_compatibility=True,
@@ -46,16 +64,21 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None,us
     # Create collection if it does not exist
     collections = client.get_collections().collections
 
-    if not any(
-        collection.name == collection_name
-        for collection in collections
-    ):
+    if not any(collection.name == collection_name  for collection in collections):
+
         client.create_collection(
             collection_name=collection_name,
-            vectors_config=models.VectorParams(
-                size=1024,
-                distance=models.Distance.COSINE,
-            ),
+            vectors_config={
+                "dense": models.VectorParams(
+                    size=1024,
+                    distance=models.Distance.COSINE,
+                )
+            },
+            sparse_vectors_config={
+                "sparse": models.SparseVectorParams(
+                    modifier=models.Modifier.IDF
+                )
+            },
         )
 
     # Create payload indexes
@@ -70,28 +93,25 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None,us
             field_schema=models.PayloadSchemaType.KEYWORD,
         )
 
-    # Generate embeddings
-    vectors = embeddings.embed_documents(
-        [chunk.page_content for chunk in chunks]
+    # Initialize hybrid vector store
+    vector_db = QdrantVectorStore(
+        client=client,
+        collection_name=collection_name,
+        embedding=embeddings,
+        sparse_embedding=sparse_embeddings,
+        retrieval_mode=RetrievalMode.HYBRID,
+        vector_name="dense",
+        sparse_vector_name="sparse",
     )
 
-    if len(chunks) != len(vectors):
-        raise RuntimeError(
-            "Chunks and embeddings count mismatch."
-        )
+    # Prepare documents and deterministic IDs
+    documents = []
+    point_ids = []
 
-    if not vectors or any(len(vector) != 1024 for vector in vectors):
-        raise RuntimeError(
-            "Embedding model returned vectors with an invalid dimension."
-        )
+    for index, chunk in enumerate(chunks):
 
-    # Prepare Qdrant points
-    points = []
-
-    for index, (chunk, vector) in enumerate(
-        zip(chunks, vectors)
-    ):
         metadata = dict(chunk.metadata)
+
         metadata.update({
             "document_id": document_id,
             "gcs_object_name": gcs_object_name,
@@ -99,7 +119,14 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None,us
             "user_id": user_id,
         })
 
-        # Generate deterministic point ID
+        documents.append(
+            Document(
+                page_content=chunk.page_content,
+                metadata=metadata,
+            )
+        )
+
+        #point ids
         point_id = str(
             uuid.uuid5(
                 uuid.NAMESPACE_URL,
@@ -107,36 +134,32 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None,us
             )
         )
 
-        points.append(
-            models.PointStruct(
-                id=point_id,
-                vector=vector,
-                payload={
-                    "page_content": chunk.page_content,
-                    "metadata": metadata,
-                },
-            )
-        )
+        point_ids.append(point_id)
 
-    # Store points in Qdrant
-    client.upsert(
-        collection_name=collection_name,
-        points=points,
-        wait=True,
+    # Generate and store dense + sparse vectors
+    vector_db.add_documents(
+        documents=documents,
+        ids=point_ids,
     )
-    return len(points)
+
+    return len(documents)
 
 
-def delete_document_from_qdrant(document_id: str,tenant_id=str,user_id=str) -> None:
+def delete_document_from_qdrant(
+    document_id: str,
+    tenant_id: str,
+    user_id: str | None = None,
+) -> None:
 
     if not document_id:
         raise ValueError("document_id is required")
+
     if not tenant_id:
         raise ValueError("tenant_id is required")
 
     collection_name = os.getenv(
-        "COLLECTION_NAME",
-        "knowledge_base",
+        "HYBRID_COLLECTION_NAME",
+        "knowledge_base_hybrid",
     )
 
     client = QdrantClient(
