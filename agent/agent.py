@@ -42,6 +42,7 @@ async def get_rag_agent(vault: PIITokenVault,tenant_id,user_id):
             temperature=0,
         )
     tools = await get_all_tools(tenant_id=tenant_id,user_id=user_id)
+
     agent = create_agent(
         model=llm,
         tools=tools,

@@ -2,7 +2,33 @@ from typing import Any, Awaitable, Callable
 from langchain.agents.middleware import ModelResponse, wrap_model_call, wrap_tool_call
 from rag_security.pii_vault import PIITokenVault
 
+# ==========================================
+# PII SECURITY MIDDLEWARE
+# ==========================================
+# Protects sensitive information (PII) across
+# LLM and tool communication boundaries.
+#
+# 1. MODEL BOUNDARY:
+#    - Masks PII in messages and system instructions
+#      before sending requests to the LLM.
+#    - Masks PII in LLM responses before returning
+#      them to the agent.
+#
+# 2. TOOL BOUNDARY:
+#    - Restores original PII in tool arguments
+#      when the tool requires the original values.
+#    - Masks PII in tool responses before returning
+#      them to the agent.
+#
+# This ensures sensitive information is protected
+# during LLM and tool interactions while allowing
+# authorized tools to process original values.
+#
+# Returns a list of middleware functions that are
+# automatically applied by the LangChain agent.
+# ==========================================
 def create_pii_middleware(vault: PIITokenVault) -> list[Any]:
+
     @wrap_model_call
     async def mask_model_boundary(
         request: Any,

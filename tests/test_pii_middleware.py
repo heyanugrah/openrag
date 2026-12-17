@@ -71,7 +71,8 @@ class PIIMiddlewareTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(setattr, pii_vault, "_analyzer", self.original_analyzer)
         self.vault = pii_vault.PIITokenVault(
             "user-1",
-            "thread-1",
+            "tenant-1",
+            "thread_1",
             client=FakeRedis(),
         )
         self.model_middleware, self.tool_middleware = create_pii_middleware(self.vault)

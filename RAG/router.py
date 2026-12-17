@@ -5,6 +5,7 @@ from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter,
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
 from rag.load_document import DocumentExtractionError
+from rag.source_citations import extract_sources
 # from qdrantDb.qdrant_store import add_to_qdrant
 # from rag.chunker import chunk_documents
 from rag.upload_paths import UploadFilenameError, safe_upload_path
@@ -17,7 +18,7 @@ from rag.model.models import (
 )
 from database import SessionLocal
 from rag.model.document_model import DocumentModel
-from gcp.gcs_storage import delete_from_gcs
+from gcp.gcs_storage import delete_from_gcs, generate_signed_url
 from qdrantDb.qdrant_store import delete_document_from_qdrant
 from dotenv import load_dotenv
 from slowapi import Limiter
@@ -48,11 +49,8 @@ limiter = Limiter(key_func=get_remote_address,default_limits=["50/hour"])
 @router.post("/upload")
 @limiter.limit("15/minute")  # Limit each IP to 5 requests per minute
 @traceable(name="document_upload")
-async def upload_file(
-    request: Request,
-    file: UploadFile = File(...),
-    token_payload: dict = Depends(verify_keycloak_token),
-):
+async def upload_file(request: Request,file: UploadFile = File(...),token_payload: dict = Depends(verify_keycloak_token)):
+
     user_id = token_payload.get("sub")
     tenant_id = token_payload.get("tenant_id")
 
@@ -64,6 +62,7 @@ async def upload_file(
 
     try:
         file_path = safe_upload_path(UPLOAD_DIR, file.filename)
+
     except UploadFilenameError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -115,14 +114,20 @@ def list_documents(
     token_payload: dict = Depends(verify_keycloak_token),
 ):
     user_id = token_payload.get("sub")
+    tenant_id = token_payload.get("tenant_id")
+
     if not isinstance(user_id, str) or not user_id:
         raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
+
+    if not isinstance(tenant_id, str) or not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated tenant ID is missing.")
 
     db = SessionLocal()
     try:
         records = (
             db.query(DocumentModel)
             .filter(DocumentModel.owner_user_id == user_id)
+            .filter(DocumentModel.tenant_id == tenant_id)
             .order_by(DocumentModel.uploaded_at.desc())
             .all()
         )
@@ -152,6 +157,9 @@ def delete_document(document_id: str,request: Request,token_payload: dict = Depe
     if not isinstance(user_id, str) or not user_id:
         raise HTTPException(status_code=401, detail="Authenticated user ID is missing.")
 
+    if not isinstance(tenant_id, str) or not user_id:
+        raise HTTPException(status_code=401, detail="Authenticated tenant ID is missing.")
+
     db = SessionLocal()
     try:
         record = (
@@ -159,6 +167,7 @@ def delete_document(document_id: str,request: Request,token_payload: dict = Depe
             .filter(
                 DocumentModel.document_id == document_id,
                 DocumentModel.owner_user_id == user_id,
+                DocumentModel.tenant_id == tenant_id,
             )
             .first()
         )
@@ -249,7 +258,7 @@ async def chat(
             chat_request.query
         )
 
-        vault = PIITokenVault(user_id, chat_request.thread_id)
+        vault = PIITokenVault(user_id=user_id, tenant_id=tenant_id, thread_id=chat_request.thread_id)
         masked_query = await vault.mask_text(validated_query)
 
         await run_in_threadpool(
@@ -289,6 +298,17 @@ async def chat(
         # Extract the generated answer.
         final_answer = await vault.mask_text(messages[-1].content)
 
+        # Extract original documents from retrieval tool artifacts.
+        retrieved_docs = [
+            doc
+            for message in messages
+            if isinstance(message, ToolMessage)
+            for doc in (message.artifact or [])
+        ]
+
+        # Extract source citations.
+        sources = extract_sources(retrieved_docs)
+
         # ==========================================
         # STEP 5: OUTPUT GUARDRAILS
         # ==========================================
@@ -304,7 +324,7 @@ async def chat(
         # STEP 6: EXTRACT RETRIEVAL CONTEXT
         # ==========================================
 
-        al_context = [
+        retrieval_context = [
             str(m.content)
             for m in messages
             if isinstance(m, ToolMessage)
@@ -342,7 +362,8 @@ async def chat(
 
         return {
             "message": final_answer,
-            "authenticated_user": username
+            "authenticated_user": username,
+            "sources": sources,
         }
 
     except HTTPException:
@@ -373,3 +394,47 @@ async def chat(
             status_code=500,
             detail="Internal server error"
         )
+
+@router.get("/documents/{document_id}/download")
+@limiter.limit("10/minute")
+def download_document(request: Request,document_id: str,token_payload: dict = Depends(verify_keycloak_token)):
+    user_id = token_payload.get("sub")
+    tenant_id = token_payload.get("tenant_id")
+
+    db = SessionLocal()
+
+    try:
+        record = (
+            db.query(DocumentModel)
+            .filter(
+                DocumentModel.document_id == document_id,
+                DocumentModel.owner_user_id == user_id,
+                DocumentModel.tenant_id == tenant_id,
+            )
+            .first()
+        )
+
+        if not record:
+            raise HTTPException(
+                status_code=404,
+                detail="Document not found",
+            )
+
+        if not record.gcs_object_name:
+            raise HTTPException(
+                status_code=404,
+                detail="Document is not available in cloud storage",
+            )
+
+        # Generate a short-lived GCS signed URL here.
+        signed_url = generate_signed_url(
+            record.gcs_object_name
+        )
+
+        return {
+            "download_url": signed_url,
+            "filename": record.filename,
+        }
+
+    finally:
+        db.close()

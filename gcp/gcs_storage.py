@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 from dotenv import load_dotenv
 from google.cloud import storage
@@ -38,6 +39,10 @@ def delete_from_gcs(object_name):
 def download_from_gcs(object_name, destination_path):
 
     bucket = storage_client.bucket(BUCKET_NAME)
+
+    if not bucket:
+        raise ValueError("GCS_BUCKET_NAME is not configured")
+
     blob = bucket.blob(object_name)
 
     destination_path = Path(destination_path)
@@ -47,3 +52,30 @@ def download_from_gcs(object_name, destination_path):
     blob.download_to_filename(str(destination_path))
 
     return str(destination_path)
+
+
+def generate_signed_url(gcs_object_name: str) -> str:
+
+    bucket_name = storage_client.bucket(BUCKET_NAME)
+
+    if not bucket_name:
+        raise ValueError("GCS_BUCKET_NAME is not configured")
+
+    if not gcs_object_name:
+        raise ValueError("GCS object name is required")
+
+    client = storage.Client()
+
+    bucket = client.bucket(bucket_name)
+    blob = bucket.blob(gcs_object_name)
+
+    if not blob.exists():
+        raise FileNotFoundError("Document not found in GCS")
+
+    signed_url = blob.generate_signed_url(
+        version="v4",
+        expiration=timedelta(minutes=15),
+        method="GET",
+        response_disposition=f'attachment; filename="{os.path.basename(gcs_object_name)}"',
+    )
+    return signed_url

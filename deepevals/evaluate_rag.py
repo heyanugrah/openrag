@@ -62,6 +62,7 @@ async def get_rag_response(question: str,tenant_id:str,user_id:str) -> tuple[str
     """Run one question through the active RAG agent for evaluation."""
     vault = PIITokenVault(
         user_id="deepeval",
+        tenant_id=tenant_id,
         thread_id="deepeval",
     )
     agent = await get_rag_agent(vault,tenant_id,user_id)

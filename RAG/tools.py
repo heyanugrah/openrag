@@ -113,7 +113,8 @@ def _get_retriever_tool(tenant_id:str,user_id:str):
             "Searches uploaded documents for information relevant to the user's "
             "question. Use this tool to ground answers in the knowledge base; "
             "if the documents do not contain the answer, say you don't know."
-        )
+        ),
+        response_format="content_and_artifact" #Original retrieved Document objects, including metadata.
     )
 
 # --- Master Tool List ---

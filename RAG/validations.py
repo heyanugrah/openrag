@@ -147,6 +147,7 @@ async def upload_validation(file, owner_user_id: str = "",tenant_id:str ="" ):
             db.query(DocumentModel)
             .filter(
                 DocumentModel.owner_user_id == owner_user_id,
+                DocumentModel.tenant_id == tenant_id,
                 DocumentModel.checksum == checksum,
             )
             .first()
@@ -225,6 +226,7 @@ async def upload_validation(file, owner_user_id: str = "",tenant_id:str ="" ):
         new_document = DocumentModel(
             document_id=document_id,
             owner_user_id=owner_user_id,
+            tenant_id=tenant_id,
             file_path=gcs_object_name,
             gcs_object_name=gcs_object_name,
             checksum=checksum,
@@ -247,7 +249,8 @@ async def upload_validation(file, owner_user_id: str = "",tenant_id:str ="" ):
                 task = chunking_task.delay(
                     document_id=document_id,
                     gcs_object_name=gcs_object_name,
-                    tenant_id=tenant_id
+                    tenant_id=tenant_id,
+                    owner_user_id=owner_user_id
                 )
                 print("Task submitted successfully!")
                 print("Task ID:", task.id)
