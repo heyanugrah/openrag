@@ -47,3 +47,7 @@ langsmith
 prometheus-fastapi-instrumentator
 celery[amqp]
 celery-types
+fastembed
+transformers
+sentence-transformers
+langchain-community
