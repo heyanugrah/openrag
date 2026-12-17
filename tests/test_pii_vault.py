@@ -67,6 +67,7 @@ class PIITokenVaultTests(unittest.IsolatedAsyncioTestCase):
         self.redis = FakeRedis()
         self.vault = pii_vault.PIITokenVault(
             "user-1",
+             "tenant_1",
             "thread-1",
             client=self.redis,
             ttl_seconds=300,
@@ -95,6 +96,7 @@ class PIITokenVaultTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("John Smith", stored_values)
         another_request = pii_vault.PIITokenVault(
             "user-1",
+            "tenant_1",
             "thread-1",
             client=FakeRedis(),
         )

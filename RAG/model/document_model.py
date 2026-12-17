@@ -22,6 +22,7 @@ class DocumentModel(Base):
     )
     document_id = Column(String(36), primary_key=True)
     owner_user_id = Column(String(255), nullable=False, default="")
+    tenant_id = Column(String(255), nullable=False, default="")
     filename = Column(String(255), nullable=False)
     file_path = Column(String(500), nullable=False)
     file_size = Column(BigInteger, nullable=False)
