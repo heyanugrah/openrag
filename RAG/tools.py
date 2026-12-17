@@ -7,10 +7,14 @@ from qdrant_client import QdrantClient
 from langchain_core.tools import create_retriever_tool
 #from langchain_community.document_compressors import FlashrankRerank
 from mcp_tools.mcp_client import load_mcp_tools
+from rag.score_aware_reranker import ScoreAwareCrossEncoderReranker
 from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
 from langchain_community.cross_encoders import HuggingFaceCrossEncoder
-from langchain_classic.retrievers.document_compressors import CrossEncoderReranker
+# from langchain_classic.retrievers.document_compressors import CrossEncoderReranker
 from qdrant_client.http import models
+# from typing import Any
+# from langchain_core.documents import Document
+# from langchain_core.documents.compressor import BaseDocumentCompressor
 
 load_dotenv()
 
@@ -27,7 +31,6 @@ def _get_retriever_tool(tenant_id:str,user_id:str):
 
     if not tenant_id:
         raise ValueError("tenant_id is required")
-
     if not user_id:
         raise ValueError("user_id is required")
 
@@ -50,6 +53,7 @@ def _get_retriever_tool(tenant_id:str,user_id:str):
         "knowledge_base",
     )
 
+    #Storing in Qdrant database
     vector_db = QdrantVectorStore(
         client=client,
         collection_name=collection_name,
@@ -61,7 +65,8 @@ def _get_retriever_tool(tenant_id:str,user_id:str):
     )
 
     access_filter = models.Filter(
-        must=[
+        must=
+        [
             models.FieldCondition(
                 key="tenant_id",
                 match=models.MatchValue(value=tenant_id)
@@ -73,8 +78,7 @@ def _get_retriever_tool(tenant_id:str,user_id:str):
         ]
     )
 
-
-    # Retrieve top 20 candidates
+    # Retrieve top 20 candidates ( chunks and metadata)
     base_retriever = vector_db.as_retriever(
         search_kwargs={
             "k": 20,
@@ -94,9 +98,16 @@ def _get_retriever_tool(tenant_id:str,user_id:str):
     # )
 
     # Apply reranking
-    compressor = CrossEncoderReranker(
+    # compressor = CrossEncoderReranker(
+    #     model=reranker_model,
+    #     top_n=4
+    # )
+
+    # BGE Cross-Encoder Reranker with score tracking
+    compressor = ScoreAwareCrossEncoderReranker(
         model=reranker_model,
-        top_n=4
+        top_n=4,
+        score_threshold=0.0
     )
 
     #ContextualCompressionRetriever connects your Qdrant retriever and BGE reranker into one retrieval pipeline.
