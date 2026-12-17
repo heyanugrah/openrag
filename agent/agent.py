@@ -24,7 +24,7 @@ portkey_headers = createHeaders(
     config=json.dumps(portkey_config)
 )
 
-async def get_rag_agent(vault: PIITokenVault):
+async def get_rag_agent(vault: PIITokenVault,tenant_id,user_id):
 
     provider = os.getenv("LLM_PROVIDER", "ollama").lower()
     if provider == "ollama":
@@ -41,7 +41,7 @@ async def get_rag_agent(vault: PIITokenVault):
             default_headers=portkey_headers,
             temperature=0,
         )
-    tools = await get_all_tools()
+    tools = await get_all_tools(tenant_id=tenant_id,user_id=user_id)
     agent = create_agent(
         model=llm,
         tools=tools,

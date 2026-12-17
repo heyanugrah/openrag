@@ -263,7 +263,7 @@ async def chat(
         # STEP 3: INITIALIZE RAG AGENT
         # ==========================================
 
-        agent = await get_rag_agent(vault)
+        agent = await get_rag_agent(vault,user_id=user_id, tenant_id=tenant_id)
 
         inputs = {
             "messages": [("user", masked_query)]

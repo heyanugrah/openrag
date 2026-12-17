@@ -58,13 +58,13 @@ metrics = [
     )
 ]
 
-async def get_rag_response(question: str) -> tuple[str, list]:
+async def get_rag_response(question: str,tenant_id:str,user_id:str) -> tuple[str, list]:
     """Run one question through the active RAG agent for evaluation."""
     vault = PIITokenVault(
         user_id="deepeval",
         thread_id="deepeval",
     )
-    agent = await get_rag_agent(vault)
+    agent = await get_rag_agent(vault,tenant_id,user_id)
     masked_question = await vault.mask_text(question)
     result = await agent.ainvoke(
         {"messages": [("user", masked_question)]},
@@ -80,7 +80,7 @@ async def get_rag_response(question: str) -> tuple[str, list]:
     return actual_output, retrieved_docs
 
 
-def create_test_case(employee_id):
+def create_test_case(employee_id,tenant_id):
     db = SessionLocal()
     try:
         result = db.execute(
@@ -100,7 +100,7 @@ def create_test_case(employee_id):
             f"Employee ID is {employee.id}"
         )
         actual_output, retrieved_docs = asyncio.run(
-            get_rag_response(question)
+            get_rag_response(question,user_id=employee_id,tenant_id=tenant_id)
         )
         expected_output = (
             f"{employee.name}, employee ID {employee.id}, "
@@ -121,7 +121,7 @@ def create_test_case(employee_id):
         db.close()
 
 if __name__ == "__main__":
-    test_case = create_test_case(employee_id=2)
+    test_case = create_test_case(employee_id=2,tenant_id="ABCcompany")
     evaluate(
         test_cases=[test_case],
         metrics=metrics,
