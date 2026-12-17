@@ -10,7 +10,7 @@ from mcp_tools.mcp_client import load_mcp_tools
 from rag_security.provider_policy import get_local_ollama_url, get_local_qdrant_url
 from langchain_community.cross_encoders import HuggingFaceCrossEncoder
 from langchain_classic.retrievers.document_compressors import CrossEncoderReranker
-
+from qdrant_client.http import models
 
 load_dotenv()
 
@@ -20,11 +20,16 @@ reranker_model = HuggingFaceCrossEncoder(
     model_kwargs={"device": "cpu"}
 )
 
-def _get_retriever_tool():
+def _get_retriever_tool(tenant_id:str,user_id:str):
 
     print("retriever tool called")
-
     """Internal function to build the Qdrant retriever tool."""
+
+    if not tenant_id:
+        raise ValueError("tenant_id is required")
+
+    if not user_id:
+        raise ValueError("user_id is required")
 
     # Initialize Dense embedding model
     embeddings = OllamaEmbeddings(
@@ -55,9 +60,25 @@ def _get_retriever_tool():
         sparse_vector_name="sparse",
     )
 
+    access_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="tenant_id",
+                match=models.MatchValue(value=tenant_id)
+            ),
+            models.FieldCondition(
+                key="user_id",
+                match=models.MatchValue(value=user_id)
+            )
+        ]
+    )
+
+
     # Retrieve top 20 candidates
     base_retriever = vector_db.as_retriever(
-        search_kwargs={"k": 20}
+        search_kwargs={
+            "k": 20,
+            "filter": access_filter}
     )
 
     # # Initialize FlashRank reranker
@@ -92,13 +113,14 @@ def _get_retriever_tool():
             "Searches uploaded documents for information relevant to the user's "
             "question. Use this tool to ground answers in the knowledge base; "
             "if the documents do not contain the answer, say you don't know."
-        )
+        ),
+        response_format="content_and_artifact" #Original retrieved Document objects, including metadata.
     )
 
 # --- Master Tool List ---
-async def get_all_tools():
+async def get_all_tools(tenant_id:str,user_id:str):
     """Returns a list of all active tools to pass to the LangGraph agent."""
     return [
-        _get_retriever_tool(),
+        _get_retriever_tool(tenant_id=tenant_id ,user_id=user_id),
         *(await load_mcp_tools()),
     ]

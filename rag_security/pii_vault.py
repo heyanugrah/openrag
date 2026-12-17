@@ -362,18 +362,14 @@ class PIITokenVault:
     originals in Redis with a TTL, and restores them only for authorized users.
     """
 
-    def __init__(
-        self,
-        user_id: str,
-        thread_id: str,
-        *,
-        client: Any = None,
-        ttl_seconds: int = PII_VAULT_TTL_SECONDS,
-    ) -> None:
+    def __init__(self,user_id: str, tenant_id: str,thread_id: str,*,client: Any = None,ttl_seconds: int = PII_VAULT_TTL_SECONDS) -> None:
+
         if ttl_seconds <= 0:
             raise ValueError("PII vault TTL must be greater than zero.")
-        # Hash user_id + thread_id so raw IDs never appear in Redis key names.
-        scope = hashlib.sha256(f"{user_id}:{thread_id}".encode()).hexdigest()
+
+        # Hash user_id + thread_id + tenant_id so raw IDs never appear in Redis key names.
+        scope = hashlib.sha256(f"{user_id}:{thread_id}:{tenant_id}".encode()).hexdigest()
+
         self.key = f"openrag:pii:{scope}:{uuid.uuid4().hex}"
         self.client = client if client is not None else _redis_client()
         self.ttl_seconds = ttl_seconds
