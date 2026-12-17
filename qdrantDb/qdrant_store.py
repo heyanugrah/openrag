@@ -4,18 +4,12 @@ import uuid
 from dotenv import load_dotenv
 from langchain_ollama import OllamaEmbeddings
 from langchain_core.documents import Document
-from langchain_qdrant import (
-    QdrantVectorStore,
-    FastEmbedSparse,
-    RetrievalMode,
-)
+from langchain_qdrant import (QdrantVectorStore,FastEmbedSparse,RetrievalMode)
 from qdrant_client import QdrantClient, models
 from rag_security.provider_policy import (
     get_local_ollama_url,
     get_local_qdrant_url,
 )
-from langchain_community.cross_encoders import HuggingFaceCrossEncoder
-from langchain_classic.retrievers.document_compressors import CrossEncoderReranker
 
 load_dotenv()
 
@@ -113,6 +107,7 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None, u
             "gcs_object_name": gcs_object_name,
             "tenant_id": tenant_id,
             "user_id": user_id,
+            "chunk_id": f"{document_id}_{index}",
         })
 
         documents.append(
@@ -137,7 +132,6 @@ def add_to_qdrant(chunks,document_id=None,gcs_object_name=None,tenant_id=None, u
         documents=documents,
         ids=point_ids,
     )
-
     return len(documents)
 
 
