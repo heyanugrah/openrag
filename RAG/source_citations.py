@@ -3,7 +3,7 @@ import re
 
 def extract_sources(documents):
 
-    sources = []
+    context_parts = []
     seen_chunks = set()
 
     for doc in documents:
@@ -22,21 +22,21 @@ def extract_sources(documents):
         # Mark this chunk as processed to avoid duplicates.
         seen_chunks.add(chunk_key)
 
-        # Create a numbered source reference and collect its metadata.
-        source = {
-            "source_id": len(sources) + 1,  # Assign a unique citation number.
-            "document_id": document_id,
-            "chunk_id": chunk_id,
-            "filename": doc.metadata.get("filename"),
-            "tenant_id": doc.metadata.get("tenant_id"),
-            "user_id": doc.metadata.get("user_id"),
-        }
+        source_id = len(context_parts) + 1
 
-        # Add the unique source to the final source list.
-        sources.append(source)
+        # Create a numbered source reference and collect its metadata.
+        context_parts.append(
+            f"SOURCE [{source_id}]:\n"
+            f"Filename: {doc.metadata.get('filename', 'Unknown')}\n"
+            f"Document ID: {document_id}\n"
+            f"Chunk ID: {chunk_id}\n"
+            f"Content:\n{doc.page_content}"
+        )
+
+    context = "\n\n".join(context_parts)
 
     # Return all unique sources with their citation numbers.
-    return sources
+    return context,documents
 
 # Example: answer = "Employees receive 20 days of leave [1]."
 # and sources = [{"source_id": 1}, {"source_id": 2}] → Output: True; if the answer contains [3], output: False.
