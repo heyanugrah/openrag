@@ -339,6 +339,13 @@ async def chat(
         if not citations_valid:
             print("Invalid citations detected")
 
+            final_answer = (
+                "I couldn't generate a response with valid document citations. "
+                "Please try asking your question again."
+            )
+
+            sources = []
+
         # STEP 5: OUTPUT GUARDRAILS
         # ==========================================
         # Validate the LLM-generated response.
