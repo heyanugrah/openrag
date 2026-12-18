@@ -5,8 +5,6 @@ from pydantic import BaseModel, Field
 class ChatRequest(BaseModel):
     query:str
     thread_id: str = Field(min_length=1, max_length=128)
-    user_id: str = Field(min_length=1, max_length=128)
-    tenant_id: str = Field(min_length=1, max_length=128)
 
 class ConversationSummary(BaseModel):
     thread_id: str
