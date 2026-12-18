@@ -16,6 +16,11 @@ from qdrant_client.http import models
 # from langchain_core.documents import Document
 # from langchain_core.documents.compressor import BaseDocumentCompressor
 from langchain_core.tools import tool
+from typing import Annotated
+from langchain_core.tools import InjectedToolCallId
+from langchain_core.messages import ToolMessage
+from langgraph.types import Command
+from langgraph.graph import END
 
 load_dotenv()
 
@@ -187,18 +192,18 @@ def _get_retriever_tool(tenant_id:str,user_id:str,llm):
     # ==========================================
 
     @tool(response_format="content_and_artifact")
-    def document_retriever(query: str):
+    def document_retriever(
+            query: str,
+            tool_call_id: Annotated[str, InjectedToolCallId]
+    ):
         """
-         Searches the authenticated user's uploaded documents.
+        Searches the authenticated user's uploaded documents.
 
         Performs hybrid retrieval, cross-encoder reranking,
         and evidence sufficiency verification.
 
         Returns supporting document context only when
         sufficient evidence is available.
-
-        Returns an abstention signal when evidence is missing
-        or insufficient. Never use general knowledge as a substitute.
         """
 
         print("document_retriever called")
@@ -210,11 +215,22 @@ def _get_retriever_tool(tenant_id:str,user_id:str,llm):
         if not documents:
             print("ABSTENTION: No relevant documents found")
 
-            return (
-                "RETRIEVAL_STATUS: ABSTAIN\n"
-                "REASON: No documents passed the retrieval relevance filter.\n"
-                "INSTRUCTION: Do not answer this question using general knowledge.",
-                []
+            return Command(
+                update={
+                    "messages": [
+                        ToolMessage(
+                            content=(
+                                "RETRIEVAL_STATUS: ABSTAIN\n"
+                                "REASON: No documents passed the retrieval relevance filter.\n"
+                                "INSTRUCTION: Do not answer using general knowledge."
+                            ),
+                            name="document_retriever",
+                            tool_call_id=tool_call_id,
+                            artifact=[]
+                        )
+                    ]
+                },
+                goto=END
             )
 
         # Evidence Sufficiency Verification
@@ -227,12 +243,23 @@ def _get_retriever_tool(tenant_id:str,user_id:str,llm):
         if not is_sufficient:
             print("ABSTENTION: Insufficient supporting evidence")
 
-            return (
-                "RETRIEVAL_STATUS: ABSTAIN\n"
-                "REASON: Retrieved documents do not contain "
-                "sufficient evidence to answer the question.\n"
-                "INSTRUCTION: Do not answer using general knowledge.",
-                []
+            return Command(
+                update={
+                    "messages": [
+                        ToolMessage(
+                            content=(
+                                "RETRIEVAL_STATUS: ABSTAIN\n"
+                                "REASON: Retrieved documents do not contain "
+                                "sufficient evidence to answer the question.\n"
+                                "INSTRUCTION: Do not answer using general knowledge."
+                            ),
+                            name="document_retriever",
+                            tool_call_id=tool_call_id,
+                            artifact=[]
+                        )
+                    ]
+                },
+                goto=END
             )
 
         # Prepare retrieved document context
@@ -247,6 +274,7 @@ def _get_retriever_tool(tenant_id:str,user_id:str,llm):
         return context, documents
 
     return document_retriever
+
 
 # --- Master Tool List ---
 async def get_all_tools(tenant_id:str,user_id:str,llm):
