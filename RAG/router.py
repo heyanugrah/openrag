@@ -5,7 +5,7 @@ from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter,
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
 from rag.load_document import DocumentExtractionError
-from rag.source_citations import extract_sources
+from rag.source_citations import extract_sources, validate_citations
 # from qdrantDb.qdrant_store import add_to_qdrant
 # from rag.chunker import chunk_documents
 from rag.upload_paths import UploadFilenameError, safe_upload_path
@@ -248,7 +248,6 @@ async def chat(
 
         # STEP : INPUT GUARDRAILS
         # ==========================================
-
         # Basic Validate the incoming query before sending
         # it to the LangGraph agent.
         validated_query = validate_user_query(
@@ -265,10 +264,8 @@ async def chat(
             masked_query,
         )
 
-
         # STEP : INITIALIZE RAG AGENT
         # ==========================================
-
         agent = await get_rag_agent(vault,user_id=user_id, tenant_id=tenant_id)
         inputs = {
             "messages": [("user", masked_query)]
@@ -284,7 +281,6 @@ async def chat(
 
         # STEP : EXECUTE RAG AGENT
         # ==========================================
-
         result = await agent.ainvoke(
             inputs,
             config=config
@@ -333,6 +329,15 @@ async def chat(
 
         # Extract source citations.
         sources = extract_sources(retrieved_docs)
+
+        #Checking agent answer contain the citation  which is present in sources
+        citations_valid = validate_citations(
+            final_answer,
+            sources
+        )
+
+        if not citations_valid:
+            print("Invalid citations detected")
 
         # STEP 5: OUTPUT GUARDRAILS
         # ==========================================
