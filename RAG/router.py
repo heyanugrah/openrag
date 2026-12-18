@@ -336,7 +336,7 @@ async def chat(
 
         else:
             # Extract source citations.
-            sources = extract_sources(retrieved_docs)
+            sources,documents = extract_sources(retrieved_docs)
 
             #Checking agent answer contain the citation  which is present in sources
             citations_valid = validate_citations(
