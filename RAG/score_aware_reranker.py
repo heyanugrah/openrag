@@ -7,7 +7,13 @@ from langchain_core.documents.compressor import BaseDocumentCompressor
 
 class ScoreAwareCrossEncoderReranker(BaseDocumentCompressor):
 
-    """Score and filter documents using cross-encoder relevance scores."""
+    """
+    Score and filter documents using cross-encoder relevance scores
+    - Sorts the documents.
+    - Takes the first four.
+    - Rejects scores below zero.
+    - Returns A, B and C.
+    """
 
     model: Any
     top_n: int = 4
@@ -35,12 +41,19 @@ class ScoreAwareCrossEncoderReranker(BaseDocumentCompressor):
             reverse=True,
         )
 
+        # Debug: inspect relevance scores
+        for index, (doc, score) in enumerate(docs_with_scores, start=1):
+            print(
+                f"Rank: {index} | "
+                f"Score: {float(score):.4f} | "
+                f"Document: {doc.metadata.get('filename', 'Unknown')}"
+            )
+
         selected_docs = []
 
         for doc, score in docs_with_scores[:self.top_n]:
 
             score = float(score)
-
             # Reject chunks below the relevance threshold
             '''
                 Reranker score	Action
@@ -49,6 +62,7 @@ class ScoreAwareCrossEncoderReranker(BaseDocumentCompressor):
                 0.6	Keep if threshold is 0.0
                 -1.2 Reject
             '''
+            #Score-based retrieval abstention
             if score < self.score_threshold:
                 continue
 
@@ -59,7 +73,5 @@ class ScoreAwareCrossEncoderReranker(BaseDocumentCompressor):
                     "reranker_score": score,
                 },
             )
-
             selected_docs.append(selected_doc)
-
         return selected_docs
