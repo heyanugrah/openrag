@@ -228,10 +228,8 @@ async def chat(
     token_payload: dict = Depends(verify_keycloak_token)
 ):
     try:
+        # STEP : GET AUTHENTICATED USER
         # ==========================================
-        # STEP 1: GET AUTHENTICATED USER
-        # ==========================================
-
         username = token_payload.get("preferred_username")
         user_id = token_payload.get("sub")
         tenant_id = token_payload.get("tenant_id")
@@ -248,8 +246,7 @@ async def chat(
                 detail="Authenticated tenant ID is missing.",
             )
 
-        # ==========================================
-        # STEP 2: INPUT GUARDRAILS
+        # STEP : INPUT GUARDRAILS
         # ==========================================
 
         # Basic Validate the incoming query before sending
@@ -268,59 +265,85 @@ async def chat(
             masked_query,
         )
 
-        # ==========================================
-        # STEP 3: INITIALIZE RAG AGENT
+
+        # STEP : INITIALIZE RAG AGENT
         # ==========================================
 
         agent = await get_rag_agent(vault,user_id=user_id, tenant_id=tenant_id)
-
         inputs = {
             "messages": [("user", masked_query)]
         }
 
         config = {
             "configurable": {
-                "thread_id": chat_request.thread_id
+                "thread_id": chat_request.thread_id,
+                "tenant_id": chat_request.tenant_id,
+                "user_id": chat_request.user_id,
             }
         }
 
-        # ==========================================
-        # STEP 4: EXECUTE RAG AGENT
+        # STEP : EXECUTE RAG AGENT
         # ==========================================
 
         result = await agent.ainvoke(
             inputs,
             config=config
         )
-
         messages = result["messages"]
 
-        # Extract the generated answer.
-        final_answer = await vault.mask_text(messages[-1].content)
+        # STEP : CHECK RETRIEVAL ABSTENTION
+        # ==========================================
 
-        # Extract original documents from retrieval tool artifacts.
-        retrieved_docs = [
-            doc
+        retrieval_messages = [
+            message
             for message in messages
             if isinstance(message, ToolMessage)
-            for doc in (message.artifact or [])
+               and message.name == "document_retriever"
         ]
+
+        # Check the latest retrieval result.
+        retrieval_abstained = False
+
+        if retrieval_messages:
+            retrieval_content = retrieval_messages[-1].content
+
+            if isinstance(retrieval_content, str):
+                retrieval_abstained = (
+                        "RETRIEVAL_STATUS: ABSTAIN" in retrieval_content
+                )
+
+        # STEP : HANDLE FINAL ANSWER
+        # ==========================================
+        if retrieval_abstained:
+            print("DETERMINISTIC ABSTENTION: Answer blocked")
+
+            final_answer = (
+                "I couldn't find sufficient information "
+                "in the uploaded documents."
+            )
+            retrieved_docs = []
+        else:
+            final_answer = await vault.mask_text(messages[-1].content)
+            # Extract original documents from retrieval artifacts.
+            retrieved_docs = [
+                doc
+                for message in retrieval_messages
+                for doc in (message.artifact or [])
+            ]
 
         # Extract source citations.
         sources = extract_sources(retrieved_docs)
 
-        # ==========================================
         # STEP 5: OUTPUT GUARDRAILS
         # ==========================================
-
         # Validate the LLM-generated response.
         # This checks empty responses, PII,
         # sensitive information and unsupported claims.
+
         final_answer = validate_llm_output(
             final_answer
         )
 
-        # ==========================================
         # STEP 6: EXTRACT RETRIEVAL CONTEXT
         # ==========================================
 
@@ -330,7 +353,6 @@ async def chat(
             if isinstance(m, ToolMessage)
         ]
 
-        # ==========================================
         # STEP 7: BACKGROUND AL EVALUATION
         # ==========================================
 
@@ -342,7 +364,6 @@ async def chat(
             retrieval_context
         )
 
-        # ==========================================
         # STEP 8: BACKGROUND GENERATION EVALUATION
         # ==========================================
 
@@ -354,7 +375,6 @@ async def chat(
             retrieval_context
         )
 
-        # ==========================================
         # STEP 9: RETURN VALIDATED RESPONSE
         # ==========================================
         if has_pii_access(token_payload):
@@ -368,7 +388,6 @@ async def chat(
 
     except HTTPException:
         raise
-
     except ValueError as e:
 
         logger.warning(
