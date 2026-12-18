@@ -87,4 +87,4 @@ async def get_rag_agent(vault: PIITokenVault,tenant_id,user_id):
               uploaded documents.
        """,
     )
-    return agent
+    return agent,llm

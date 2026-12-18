@@ -5,7 +5,7 @@ from fastapi import BackgroundTasks, File, UploadFile, HTTPException, APIRouter,
 from starlette.concurrency import run_in_threadpool
 from agent.agent import get_rag_agent
 from rag.load_document import DocumentExtractionError
-from rag.source_citations import extract_sources, validate_citations
+from rag.source_citations import extract_sources, validate_citations, verify_claims_supported
 # from qdrantDb.qdrant_store import add_to_qdrant
 # from rag.chunker import chunk_documents
 from rag.upload_paths import UploadFilenameError, safe_upload_path
@@ -266,7 +266,7 @@ async def chat(
 
         # STEP : INITIALIZE RAG AGENT
         # ==========================================
-        agent = await get_rag_agent(vault,user_id=user_id, tenant_id=tenant_id)
+        agent, llm = await get_rag_agent(vault,user_id=user_id, tenant_id=tenant_id)
         inputs = {
             "messages": [("user", masked_query)]
         }
@@ -327,24 +327,51 @@ async def chat(
                 for doc in (message.artifact or [])
             ]
 
-        # Extract source citations.
-        sources = extract_sources(retrieved_docs)
+        # STEP : SOURCE AND CLAIM VALIDATION
+        # ==========================================
 
-        #Checking agent answer contain the citation  which is present in sources
-        citations_valid = validate_citations(
-            final_answer,
-            sources
-        )
+        if retrieval_abstained:
+            # No sources are available because retrieval abstained.
+            sources = []
 
-        if not citations_valid:
-            print("Invalid citations detected")
+        else:
+            # Extract source citations.
+            sources = extract_sources(retrieved_docs)
 
-            final_answer = (
-                "I couldn't generate a response with valid document citations. "
-                "Please try asking your question again."
+            #Checking agent answer contain the citation  which is present in sources
+            citations_valid = validate_citations(
+                final_answer,
+                sources
             )
 
-            sources = []
+            if not citations_valid:
+                print("Invalid citations detected")
+
+                final_answer = (
+                    "I couldn't generate a response with valid document citations. "
+                    "Please try asking your question again."
+                )
+
+                sources = []
+            else:
+                # Verify whether factual claims are supported
+                # by their corresponding Qdrant chunks.
+                claims_supported = await run_in_threadpool(
+                    verify_claims_supported,
+                    llm,
+                    final_answer,
+                    sources,
+                    retrieved_docs
+                )
+
+                if not claims_supported:
+                    print("Claim-to-source verification failed")
+
+                    final_answer = (
+                        "I couldn't verify the generated answer "
+                        "against the retrieved documents."
+                    )
+                    sources = []
 
         # STEP 5: OUTPUT GUARDRAILS
         # ==========================================
